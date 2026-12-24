@@ -1,27 +1,33 @@
 # SideTune
 
-A tiny music player that lives at the edge of your Windows screen. Search a song, click it,
-and similar songs keep playing after it. Line up what comes next, like songs, and make
+A tiny music player that lives at the edge of your Windows screen. Search a song or an
+artist, click a song, and similar ones keep playing after it. Line up what comes next, like songs, and make
 playlists. No browser inside, no account, no API key.
 
 At rest it's only a small notch at the left, the top or the right of the screen. Point at
 the notch and it grows into the player; move away and it shrinks again. The music keeps
-playing. There's also an icon beside the clock.
+playing. There's also an icon beside the clock, and Ctrl+Alt+M opens the player from anywhere.
 
 While a song plays, the notch shows its cover, how much of it has played, and bars that move
-with the music. When the next song begins, the notch tells you its name for a moment.
+with the music. When the next song begins, the notch tells you its name for a moment. If
+that's too much, choose the little notch, which is only a thin line, or none at all.
 
 ## Using it
 
 | Do this | To |
 | --- | --- |
 | Point at the notch (or click it) | Bring the player out |
-| Move the mouse away, or press Esc | Send it back; music goes on |
+| Move the mouse away, or press Esc | Send it back at once; music goes on |
+| Press Ctrl+Alt+M | Bring the player out from any app, ready to type; again to send it back |
+| Press the media keys on your keyboard | Play, pause or skip |
 | Click the icon beside the clock | Bring the player out, or send it back |
-| Right-click that icon | Pause, skip, choose the notch's size, or quit |
-| Type and press Enter | Search songs |
+| Right-click that icon | Pause, skip, choose the notch and its size, or quit |
+| Type and press Enter | Search songs and artists |
+| Click an artist | See their popular songs, all songs, albums and singles |
 | Click a result, or ↓ ↑ then Enter | Play it |
-| Right-click a song, or click its ⋯ | Play it next, add it to the queue or a playlist, or like it |
+| Right-click a song, or click its ⋯ | Play it next, add it to the queue or a playlist, like it, or go to its artist |
+| Click the artist's name under the song playing | Go to the artist |
+| Click the arrows in the bottom corners of the song's page | Shuffle; repeat the list, or only this song |
 | Click a heart | Like the song, or stop liking it |
 | Click the books at the top | Open your library: liked songs and playlists |
 | Click the list beside the song's controls | See the queue |
@@ -29,26 +35,29 @@ with the music. When the next song begins, the notch tells you its name for a mo
 | Drag an empty part of the player | Move it along the edge, or to another edge or screen |
 | Scroll over the player | Change the volume |
 | Press Space (after clicking a result) | Play or pause |
-| Click ⋯ at the top | Keep it open, start with Windows, choose the edge and the notch's size, or quit |
+| Click ⋯ at the top | Keep it open, start with Windows, turn Ctrl+Alt+M off, choose the edge, the notch and its size, or quit |
 
-It stays out while you type, and for a few seconds after. It hides itself, notch and all,
+It stays out while you type. Opened with the icon or the keys, it waits a few seconds for
+your mouse. If you come back within ten seconds, you're still on the same page. It hides itself, notch and all,
 while something is full screen. The colours come from the album cover.
 
 Windows 11 keeps new icons behind the ^ beside the clock. To see SideTune's all the time,
 drag it from there to the taskbar.
 
 At the top, the notch lies over the title bars of other windows. If it's in the way there,
-drag the player along the edge, and the notch goes with it. Or make it smaller: click ⋯ and
-choose S.
+drag the player along the edge, and the notch goes with it. Or click ⋯ and choose size S,
+Little, or Off. Without a notch, the icon beside the clock and Ctrl+Alt+M open the player.
 
 ## The queue
 
 The song you click plays at once. After it come the songs you added, then the rest of the
-playlist if you started one, then similar songs. Clicking another song doesn't clear what
+playlist, album or artist's songs if you started one of those, then similar songs. Clicking another song doesn't clear what
 you added.
 
-Drag your own songs in the queue to change their order, or click ✕ to take one out. The
-queue is empty again after you quit.
+Drag your own songs in the queue to change their order, or click ✕ to take one out.
+
+After you quit, SideTune remembers the queue and where you were in the song. It never starts
+playing by itself: press play to go on. That's kept in `%APPDATA%\SideTune\last.json`.
 
 ## Liked songs and playlists
 
@@ -59,7 +68,7 @@ another PC, copy that file to the same place there. If you delete it, they're go
 `library.bak`, in the same folder, is a copy from the last time the app started. It's used
 if the file is ever damaged.
 
-The player's position, the notch's size and the volume are in `SideTune.ini`, next to the app.
+The player's position, the notch, the options and the volume are in `SideTune.ini`, next to the app.
 
 ## Building it
 
@@ -75,12 +84,15 @@ seeking against the real service.
 
 ## How it works
 
-- `src/yt.rs` asks YouTube Music's web API for songs, similar songs and a song's audio link.
+- `src/yt.rs` asks YouTube Music's web API for songs, artists, albums, similar songs and a
+  song's audio link.
 - `src/stream.rs` downloads the song into memory while it plays. Music is never saved to disk.
 - `src/queue.rs` decides what plays next.
-- `src/library.rs` keeps the liked songs and playlists.
+- `src/library.rs` keeps the liked songs and playlists, and `src/session.rs` where you left off.
+- `src/media.rs` tells Windows what plays, and gets the media keys from it.
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
-  what it looks like, `src/app/edge.rs` tells the notch what to show, and `src/app/tray.rs` is
+  what it looks like, `src/app/artist.rs` has the search and the pages of artists and albums,
+  `src/app/edge.rs` tells the notch what to show, and `src/app/tray.rs` is
   the icon beside the clock.
 - `src/notch.rs` draws the notch and moves it. `src/meter.rs` listens to the song for its bars.
 - `src/draw.rs` draws it all with plain Windows calls, and picks the colours from the cover.

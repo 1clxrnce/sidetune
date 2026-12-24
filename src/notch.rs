@@ -26,6 +26,10 @@ pub enum Shown {
     Playing,
     /// The name of a song that just began, and how wide that is.
     Name(i32),
+    /// Only a thin line, whatever plays.
+    Little,
+    /// Nothing: it's beyond the edge of the screen.
+    Gone,
 }
 
 /// The parts that can come and go, as places in `Pose::see`.
@@ -91,7 +95,7 @@ impl Pose {
             Edge::Right => (l - below, t - room, 0.0, b + room.max(below)),
         };
         let (x, y) = (l.floor() as i32, t.floor() as i32);
-        Rc { x, y, w: r.ceil() as i32 - x, h: b.ceil() as i32 - y }
+        Rc { x, y, w: (r.ceil() as i32 - x).max(1), h: (b.ceil() as i32 - y).max(1) }
     }
 }
 
@@ -133,11 +137,13 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
     let (mut half, mut deep) = match shown {
         Shown::Idle => (px(44.0), thin),
         Shown::Still => (px(60.0), thin),
+        Shown::Little => (px(40.0), px(9.0)),
+        Shown::Gone => (px(40.0), 0.0),
         Shown::Playing => (px(76.0), thick),
         Shown::Name(w) if card => (large / 2.0 + px(8.0), px(10.0) + large + px(10.0) + w as f32 + px(14.0) + bars + px(12.0)),
         Shown::Name(w) => (((pad + small + gap + w as f32 + px(12.0) + bars + gap) / 2.0).ceil(), thick),
     };
-    if swell {
+    if swell && shown != Shown::Gone {
         half += px(4.0);
         deep += px(2.0);
     }
@@ -157,8 +163,12 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
     let height = name_room(edge, scale).1 as f32;
     let mid = deep / 2.0;
     let (cover, bars_at, line, name) = match shown {
-        Shown::Idle | Shown::Still => {
-            let end = if shown == Shown::Idle { px(16.0) } else { half - px(15.0) };
+        Shown::Idle | Shown::Still | Shown::Little | Shown::Gone => {
+            let end = match shown {
+                Shown::Idle => px(16.0),
+                Shown::Still => half - px(15.0),
+                _ => half - px(9.0),
+            };
             let cover = square(px(6.0), at(px(12.0) - half, mid), px(2.0));
             (cover, at(half - px(12.0), mid), [at(-end, mid), at(end, mid)], [cover[0], ((deep - height) / 2.0).round()])
         }
@@ -180,15 +190,22 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
     };
     let (round, ear) = match shown {
         Shown::Idle | Shown::Still => (px(8.0), px(6.0)),
+        Shown::Little => (px(5.0), px(4.0)),
+        Shown::Gone => (0.0, 0.0),
         _ if card => (px(15.0), px(8.0)),
         _ => (px(13.0), px(7.0)),
     };
     let see = match shown {
-        Shown::Idle | Shown::Still => [0.0, 0.0, 100.0, 0.0, 0.0],
+        Shown::Idle | Shown::Still | Shown::Little => [0.0, 0.0, 100.0, 0.0, 0.0],
+        Shown::Gone => [0.0; 5],
         Shown::Playing => [100.0, 100.0, 100.0, 0.0, 0.0],
         Shown::Name(_) => [100.0, 100.0, 0.0, 100.0, 0.0],
     };
-    let rest = if shown == Shown::Idle { 36.0 } else { 19.0 };
+    let rest = match shown {
+        Shown::Idle => 36.0,
+        Shown::Little => 27.0,
+        _ => 19.0,
+    };
     Pose { body, round, ear, cover, bars: bars_at, line: [line[0][0], line[0][1], line[1][0], line[1][1]], name, rest, see }
 }
 

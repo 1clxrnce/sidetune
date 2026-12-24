@@ -6,6 +6,8 @@ use crate::notch::{self, CHANGE, GROW, Label, Pose, SHRINK, Scene, Shot, Shown};
 
 /// How long the name of a new song stays.
 const TELLING: u32 = 4200;
+/// How long the panel is away before it forgets which page was open.
+const SAME: Duration = Duration::from_secs(10);
 /// Between two movements of the sound bars. (Windows' timers come about every 16 ms.)
 const BEAT: u32 = 30;
 /// How round Windows makes the corners of a window.
@@ -18,6 +20,11 @@ impl App {
     }
 
     fn shown(&self) -> Shown {
+        match self.style {
+            Style::Full => {}
+            Style::Little => return Shown::Little,
+            Style::Off => return Shown::Gone,
+        }
         match &self.notch.name {
             _ if self.song().is_none() => Shown::Idle,
             _ if self.paused => Shown::Still,
@@ -119,17 +126,25 @@ impl App {
             }
         } else {
             self.menu = None;
-            // Next time, start from the song playing.
+            self.gone = Some(Instant::now());
+        }
+        let to = self.pose();
+        self.notch.jump(to);
+        self.sync();
+        self.nudge();
+    }
+
+    /// The panel is about to come. If it was away for a while, it starts from the song playing.
+    /// Otherwise it's as it was, in case the mouse only slipped off.
+    pub(super) fn freshen(&mut self) {
+        // (A name that's half typed stays too.)
+        if self.gone.take().is_some_and(|g| g.elapsed() > SAME) && !(self.page == Page::Name && self.has_text()) {
             if self.song().is_some() {
                 self.visit(Page::Home);
             } else if self.page == Page::Name {
                 self.back();
             }
         }
-        let to = self.pose();
-        self.notch.jump(to);
-        self.sync();
-        self.nudge();
     }
 
     /// A picture of the panel, for the notch to grow into.
@@ -188,7 +203,8 @@ impl App {
 
     /// The sound bars only move while someone can see them.
     fn keep_time(&mut self) {
-        let on = self.tab_on && self.awake && self.song().is_some() && !self.paused;
+        self.tell_windows();
+        let on = self.tab_on && self.awake && self.style == Style::Full && self.song().is_some() && !self.paused;
         if std::mem::replace(&mut self.dancing, on) != on {
             unsafe {
                 if on {
@@ -217,7 +233,7 @@ impl App {
     /// Shows the name of the song that just began by itself, for a moment.
     pub(super) fn tell_name(&mut self) {
         self.fresh = false;
-        if self.tab_on && !self.open && !self.paused {
+        if self.tab_on && !self.open && !self.paused && self.style == Style::Full {
             self.notch.name = self.name_label();
             self.telling = true;
             unsafe { SetTimer(Some(self.hwnd), TELL, TELLING, None) };
@@ -262,6 +278,20 @@ impl App {
     }
 
     // ---- its size ----
+
+    /// How much of it there is.
+    pub(super) fn set_style(&mut self, style: Style) {
+        self.style = style;
+        if style == Style::Off && self.open {
+            self.tell("Open it with the icon by the clock".into(), None);
+        }
+        // (No name on it, and no bars.)
+        self.told();
+        self.sync();
+        self.nudge();
+        self.save();
+        self.redraw();
+    }
 
     /// Makes the notch larger or smaller.
     pub(super) fn resize(&mut self, size: f32) {

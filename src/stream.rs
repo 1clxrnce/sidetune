@@ -26,6 +26,8 @@ pub struct Buf {
     changed: Condvar,
     /// When each piece starts, in seconds.
     starts: Vec<f64>,
+    /// How long the song is.
+    pub secs: f64,
     loud_db: f32,
 }
 
@@ -55,6 +57,7 @@ impl Buf {
             state: Mutex::new(State { pieces: vec![None; starts.len()], want: 0, reader: 0, failed: false, cancelled: false }),
             changed: Condvar::new(),
             starts,
+            secs: audio.secs,
             loud_db: audio.loud_db,
         });
         let (b, id) = (buf.clone(), id.to_owned());

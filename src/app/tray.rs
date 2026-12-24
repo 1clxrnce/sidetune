@@ -16,8 +16,9 @@ const PLAY: usize = 2;
 const NEXT: usize = 3;
 const PREVIOUS: usize = 4;
 const QUIT: usize = 5;
-/// The first of the notch's sizes.
+/// The first of the notch's sizes, and of how much there is of it.
 const SIZES: usize = 10;
+const STYLES: usize = 20;
 
 pub(super) struct Tray {
     /// It's there. (When the PC starts, Windows may not be ready for it at once.)
@@ -140,9 +141,9 @@ fn show_or_hide(hwnd: HWND) {
 }
 
 fn open_menu(hwnd: HWND, (x, y): (i32, i32)) -> usize {
-    let Some((false, open, song, paused, size)) = with(|a| (a.tray.menu, a.open, a.song().is_some(), a.paused, a.size)) else { return 0 };
+    let Some((false, open, song, paused, size, style)) = with(|a| (a.tray.menu, a.open, a.song().is_some(), a.paused, a.size, a.style)) else { return 0 };
     unsafe {
-        let (Ok(menu), Ok(sizes)) = (CreatePopupMenu(), CreatePopupMenu()) else { return 0 };
+        let (Ok(menu), Ok(sizes), Ok(styles)) = (CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu()) else { return 0 };
         let add = |menu, id, text: &str| _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(wide(text).as_ptr()));
         let line = || _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
         add(menu, SHOW_HIDE, if open { "Hide SideTune" } else { "Open SideTune" });
@@ -154,6 +155,11 @@ fn open_menu(hwnd: HWND, (x, y): (i32, i32)) -> usize {
             add(menu, PREVIOUS, "Previous song");
             line();
         }
+        for (i, name) in ["Full", "Little", "Off"].into_iter().enumerate() {
+            add(styles, STYLES + i, name);
+        }
+        _ = CheckMenuRadioItem(styles, STYLES as u32, STYLES as u32 + 2, (STYLES + style as usize) as u32, MF_BYCOMMAND.0);
+        _ = AppendMenuW(menu, MF_POPUP, styles.0 as usize, w!("Notch"));
         for (i, name) in ["Small", "Medium", "Large"].into_iter().enumerate() {
             add(sizes, SIZES + i, name);
         }
@@ -197,7 +203,9 @@ fn choose(hwnd: HWND, chosen: usize) {
         PREVIOUS => _ = with(|a| a.go(-1, false)),
         QUIT => unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
         _ => {
-            if let Some(size) = chosen.checked_sub(SIZES).and_then(|i| notch::SIZES.get(i)) {
+            if let Some(style) = chosen.checked_sub(STYLES).and_then(|i| Style::ALL.get(i)) {
+                with(|a| a.set_style(*style));
+            } else if let Some(size) = chosen.checked_sub(SIZES).and_then(|i| notch::SIZES.get(i)) {
                 with(|a| a.resize(*size));
             }
         }

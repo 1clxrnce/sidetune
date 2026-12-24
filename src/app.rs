@@ -32,16 +32,20 @@ use windows::core::{BOOL, GUID, PCWSTR, w};
 
 use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, WHITE, colorref, wide};
 use crate::library::{self, Library, Playlist};
+use crate::media::{self, Media};
 use crate::meter::{Levels, Meter};
 use crate::notch::{self, Notch};
-use crate::queue::{Entry, Queue, Why};
+use crate::queue::{self, Entry, Queue, Repeat, Why};
+use crate::session::{self, Session};
 use crate::stream::Buf;
-use crate::yt::{self, Song};
+use crate::yt::{self, Card, Song};
 
+mod artist;
 mod edge;
 mod paint;
 mod tray;
 
+use artist::{Found, Shelf};
 use tray::Tray;
 
 // Sizes, in pixels at 100% display scaling.
@@ -59,10 +63,11 @@ const HEAD: i32 = 36;
 const HEADING: i32 = 30;
 /// The song playing, at the bottom while something else fills the panel.
 const MINI: i32 = 56;
-const OPTION: i32 = 44;
-/// The options' lines with an edge and a size to choose.
-const POSITION: usize = 2;
-const SIZE: usize = 3;
+const OPTION: i32 = 42;
+/// The options' lines with something to choose: the edge, and the notch's style and size.
+const POSITION: usize = 3;
+const STYLE: usize = 4;
+const SIZE: usize = 5;
 const MENU: i32 = 210;
 const ITEM: i32 = 34;
 
@@ -88,16 +93,20 @@ const DANCE: usize = 7;
 const TELL: usize = 8;
 const FRAME: usize = 9;
 
+/// The number of the search shortcut.
+const SHORTCUT: i32 = 1;
+
 /// How long the mouse rests on the notch before the panel comes out, so that passing by (or
 /// using the scroll bar beneath) doesn't open it.
 const DWELL: u32 = 110;
 /// The same at the top, where the mouse has more to do.
 const DWELL_TOP: u32 = 220;
-/// How long the mouse is away before the panel leaves.
-const LINGER: Duration = Duration::from_millis(450);
-/// How long after the last key (or answer) the search box still counts as in use.
-const TYPING: Duration = Duration::from_secs(10);
-/// How long the panel waits for the mouse after it was opened without it.
+/// How often the open panel looks where the mouse is, in ms. It leaves as soon as the mouse does.
+const LOOK: u32 = 25;
+/// After a key it waits this long, so that the next letters don't end up in another window.
+const TYPING: Duration = Duration::from_millis(1000);
+/// How long the panel waits for the mouse after it was opened without it, or was last used with
+/// the keyboard.
 const WELCOME: u64 = 8000;
 /// For moving the open panel to its place.
 const SLIDE: Duration = Duration::from_millis(230);
@@ -110,10 +119,13 @@ const TAB_CLASS: PCWSTR = w!("SideTuneTab");
 /// Start as only the notch, for starting with Windows.
 const QUIET: &str = "--quiet";
 
-const SEARCH_HINT: &str = "Search songs";
+const SEARCH_HINT: &str = "Song or artist";
 
 enum Event {
-    Found(u64, Result<Vec<Song>>),
+    Found(u64, Result<Found>),
+    /// The page of an artist or an album, and then all songs of the artist.
+    Shelf(u32, Result<yt::Shelf>),
+    Every(u32, Vec<Song>),
     /// A small cover for a list, by its link.
     Thumb(String, Option<Picture>),
     Ready(u64, Duration, Result<(Arc<Buf>, Box<dyn Source + Send>)>),
@@ -123,6 +135,8 @@ enum Event {
     Art(Box<Cover>, Look),
     Ended(u64),
     AudioLost,
+    /// A media key.
+    Key(media::Key),
     /// The library couldn't be written.
     Unsaved,
 }
@@ -143,9 +157,12 @@ enum Hit {
     Clear,
     Library,
     More,
-    /// For the song playing: the heart, and the button for adding it to a playlist.
+    /// For the song playing: the heart, the button for adding it to a playlist, and who it's by.
     Like,
     AddTo,
+    By,
+    Shuffle,
+    Repeat,
     Prev,
     Play,
     Next,
@@ -159,6 +176,7 @@ enum Hit {
     Back,
     /// Beside a page's title.
     PlayAll,
+    MixAll,
     About,
     /// A line of the page, and the buttons on it.
     Row(usize),
@@ -169,7 +187,8 @@ enum Hit {
     Empty(usize),
     Choice(usize),
     Dock(Edge),
-    /// How large the notch is.
+    /// How much there is of the notch, and how large it is.
+    Style(Style),
     Size(usize),
     /// A line of the menu, and everything outside the menu.
     Item(usize),
@@ -185,6 +204,21 @@ impl Hit {
             _ => None,
         }
     }
+}
+
+/// How much there is of the notch.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Style {
+    Full,
+    /// Only a thin line.
+    Little,
+    Off,
+}
+
+impl Style {
+    const ALL: [Style; 3] = [Style::Full, Style::Little, Style::Off];
+    /// What they're called in the settings.
+    const NAMES: [&str; 3] = ["full", "little", "off"];
 }
 
 /// What fills the panel below the search box.
@@ -211,6 +245,9 @@ enum Place {
     Liked,
     /// The playlist with this number.
     Playlist(u32),
+    /// The page of an artist or an album, and the one with all songs of the artist.
+    Shelf(u32),
+    Every(u32),
 }
 
 /// What the name being typed is for.
@@ -228,12 +265,24 @@ enum Line {
     Song(usize),
     /// A song that comes next, by its place.
     Next(usize),
-    /// A heading above songs in the queue.
+    /// A heading above songs in the queue, and any other heading.
     Head(Why),
+    Label(&'static str),
+    /// An artist or an album of the page, by its place, and "All songs".
+    Artist(usize),
+    Album(usize),
+    Every,
     Liked,
     Playlist(u32),
     /// Makes a new playlist.
     New,
+}
+
+impl Line {
+    /// It can't be clicked.
+    fn heading(self) -> bool {
+        matches!(self, Line::Head(_) | Line::Label(_))
+    }
 }
 
 /// A menu over the page.
@@ -263,6 +312,7 @@ enum Do {
     Unqueue(u64),
     /// Takes the song out of this playlist, where it has this place.
     TakeOut(u32, usize),
+    Artist,
     PlayAll,
     EnqueueAll,
     Rename,
@@ -376,24 +426,16 @@ struct Glide {
 /// Decides when the open panel leaves.
 #[derive(Default)]
 struct Watch {
-    away: Option<Instant>,
     /// Stay until then, or until the mouse has been on the panel.
     hold: Option<Instant>,
 }
 
 impl Watch {
     fn leave(&mut self, inside: bool, busy: bool, now: Instant) -> bool {
-        if inside || busy {
-            self.away = None;
-            if inside {
-                self.hold = None;
-            }
-            return false;
+        if inside {
+            self.hold = None;
         }
-        if self.hold.is_some_and(|h| now < h) {
-            return false;
-        }
-        now - *self.away.get_or_insert(now) >= LINGER
+        !inside && !busy && self.hold.is_none_or(|h| now >= h)
     }
 }
 
@@ -413,8 +455,13 @@ struct App {
     monitor: HMONITOR,
     /// How large the notch is, and the fonts for that.
     size: f32,
+    style: Style,
     notch_fonts: Fonts,
     tray: Tray,
+    media: Option<Media>,
+    /// Ctrl+Alt+M opens the search, and whether it should. (Another app may have it.)
+    shortcut: bool,
+    wants_shortcut: bool,
 
     /// Stays open without the mouse on it.
     pinned: bool,
@@ -434,6 +481,8 @@ struct App {
     /// The mouse's last known place on the screen.
     mouse: POINT,
     peeking: bool,
+    /// When the panel went away.
+    gone: Option<Instant>,
     /// The window that had the keyboard before the panel.
     before: HWND,
     /// Something is full screen.
@@ -479,6 +528,12 @@ struct App {
     aside: String,
 
     results: Vec<Song>,
+    /// The artists found. The first one is above the songs if it was meant.
+    artists: Vec<Card>,
+    first_artist: bool,
+    /// Artists and albums that were opened.
+    shelves: Vec<Shelf>,
+    last_shelf: u32,
     searching: bool,
     /// What to say in place of the results: an icon, a line, and a smaller one.
     note: Option<(&'static str, String, &'static str)>,
@@ -511,6 +566,8 @@ struct App {
     fails: u32,
     auto: bool,
     art: Option<Box<Cover>>,
+    /// How wide the artist's name is under the song's title.
+    by_wide: Cell<i32>,
 
     volume: f32,
     muted: bool,
@@ -676,6 +733,7 @@ impl App {
         match place {
             Place::Liked => &self.library.liked,
             Place::Playlist(no) => self.library.playlist(no).map_or(&[], |p| &p.songs),
+            Place::Shelf(no) | Place::Every(no) => self.shelf(no).map_or(&[], |s| s.songs()),
         }
     }
 
@@ -683,6 +741,7 @@ impl App {
         match place {
             Place::Liked => "Liked songs".into(),
             Place::Playlist(no) => self.library.playlist(no).map_or(String::new(), |p| p.name.clone()),
+            Place::Shelf(no) | Place::Every(no) => self.shelf(no).map_or(String::new(), |s| s.card().name.clone()),
         }
     }
 
@@ -691,6 +750,7 @@ impl App {
         match self.page {
             Page::Queue => Some(("Queue".into(), String::new())),
             Page::Library => Some(("Library".into(), String::new())),
+            Page::Songs(place @ Place::Shelf(no)) => Some((self.name_of(place), self.shelf(no).map_or(String::new(), |s| s.card().about.clone()))),
             Page::Songs(place) => Some((self.name_of(place), count(self.kept(place).len()))),
             Page::Choose => Some(("Add to playlist".into(), self.choosing.as_ref().map_or(String::new(), |s| s.title.clone()))),
             _ => None,
@@ -713,12 +773,14 @@ impl App {
                 let liked = (self.page == Page::Library).then_some(Line::Liked);
                 liked.into_iter().chain(self.library.playlists.iter().map(|p| Line::Playlist(p.no))).chain([Line::New]).collect()
             }
+            Page::Results => self.found_lines(),
+            Page::Songs(Place::Shelf(no)) => self.shelf_lines(no),
             _ => (0..self.songs().len()).map(Line::Song).collect(),
         }
     }
 
     fn height(&self, line: Line) -> i32 {
-        self.px(if matches!(line, Line::Head(_)) { HEADING } else { ROW })
+        self.px(if line.heading() { HEADING } else { ROW })
     }
 
     /// The song on a line.
@@ -741,7 +803,7 @@ impl App {
         let spot = |from_end: i32| Rc { x: r.x + r.w - self.px(from_end), w: self.px(32), ..r.middle(self.px(32)) };
         match line {
             Line::Head(Why::Added) => vec![(Hit::Empty(n), Rc { x: r.x + r.w - self.px(54), y: r.y + self.px(3), w: self.px(50), h: self.px(24) })],
-            Line::Head(_) => vec![],
+            Line::Head(_) | Line::Label(_) | Line::Artist(_) | Line::Album(_) | Line::Every => vec![],
             Line::Playlist(_) if self.page == Page::Library => vec![(Hit::Dots(n), spot(38))],
             Line::Liked | Line::Playlist(_) | Line::New => vec![],
             _ if self.added_on(line).is_some() => vec![(Hit::Drop(n), spot(38)), (Hit::Dots(n), spot(70))],
@@ -771,14 +833,15 @@ impl App {
             Line::Playlist(no) => self.library.playlist(no)?.songs.first(),
             _ => self.song_on(line),
         };
-        song.map(|s| s.thumb.as_str())
+        song.map(|s| s.thumb.as_str()).or_else(|| self.card_on(line).map(|c| c.thumb.as_str()))
     }
 
     /// Fetches the covers that are missing on this page, or will be when it's scrolled a bit.
     fn fetch_covers(&mut self) {
         let area = self.list_area();
         let near = |r: &Rc| r.y + r.h > area.y && r.y < area.y + area.h + self.px(4 * ROW);
-        let urls = self.rows().iter().filter(|(_, r)| near(r)).filter_map(|(l, _)| self.cover_of(*l)).filter(|u| !u.is_empty()).map(str::to_owned).collect();
+        let title = self.open_shelf().map(|s| s.card().thumb.as_str());
+        let urls = title.into_iter().chain(self.rows().iter().filter(|(_, r)| near(r)).filter_map(|(l, _)| self.cover_of(*l))).filter(|u| !u.is_empty()).map(str::to_owned).collect();
         self.covers.want(urls);
         let (hwnd, size) = (self.hwnd.0 as isize, self.px(THUMB));
         while let Some(url) = self.covers.take() {
@@ -825,16 +888,23 @@ impl App {
             Hit::Prev if song => self.rc(WIDTH / 2 - 24 - 18 - 40, 348, 40, 40),
             Hit::Play if song => self.rc(WIDTH / 2 - 24, 344, 48, 48),
             Hit::Next if song => self.rc(WIDTH / 2 + 24 + 18, 348, 40, 40),
-            Hit::Mute if song => self.rc(48, 395, 28, 26),
-            Hit::Volume if song => self.rc(82, 398, WIDTH - 82 - 82, 20),
-            Hit::AddTo if song => self.rc(WIDTH - 48 - 28, 394, 28, 28),
+            // (Below the heart and the queue.)
+            Hit::Shuffle if song => self.rc(28, 394, 28, 28),
+            Hit::Mute if song => self.rc(64, 395, 28, 26),
+            Hit::Volume if song => self.rc(96, 398, WIDTH - 96 - 96, 20),
+            Hit::AddTo if song => self.rc(WIDTH - 64 - 28, 394, 28, 28),
+            Hit::Repeat if song => self.rc(WIDTH - 28 - 28, 394, 28, 28),
+            Hit::By if song && self.trouble.is_empty() => {
+                let w = self.by_wide.get().min(self.px(WIDTH - 40));
+                Rc { x: (self.px(WIDTH) - w) / 2, w, ..self.rc(0, 292, 0, 20) }
+            }
             Hit::Like if song => self.rc(24, 350, 36, 36),
             Hit::Queue if song => self.rc(WIDTH - 24 - 36, 350, 36, 36),
             Hit::Back if self.title().is_some() => self.rc(10, 56, 32, 32),
             Hit::About if matches!(self.page, Page::Songs(Place::Playlist(_))) => self.rc(WIDTH - 12 - 32, 56, 32, 32),
-            Hit::PlayAll if matches!(self.page, Page::Songs(_)) && !self.songs().is_empty() => {
-                let from_end = if self.page == Page::Songs(Place::Liked) { 32 } else { 64 };
-                self.rc(WIDTH - 12 - from_end, 56, 32, 32)
+            Hit::PlayAll | Hit::MixAll if matches!(self.page, Page::Songs(_)) && self.songs().len() > (hit == Hit::MixAll) as usize => {
+                let about = if matches!(self.page, Page::Songs(Place::Playlist(_))) { 32 } else { 0 };
+                self.rc(WIDTH - 12 - about - if hit == Hit::PlayAll { 32 } else { 66 }, 56, 32, 32)
             }
             Hit::Play if self.mini() => self.rc(WIDTH - 90, y + 11, 34, 34),
             Hit::Next if self.mini() => self.rc(WIDTH - 54, y + 11, 34, 34),
@@ -845,8 +915,9 @@ impl App {
                 self.rc(16, bottom - h, WIDTH - 32, h)
             }
             Hit::Item(i) => self.menu.as_ref().map_or(Rc::default(), |m| Rc { x: m.spot.x, y: m.spot.y + self.px(6) + i as i32 * self.px(ITEM), w: m.spot.w, h: self.px(ITEM) }),
-            Hit::Choice(i) if self.page == Page::Options && ![POSITION, SIZE].contains(&i) => self.option(i),
+            Hit::Choice(i) if self.page == Page::Options && ![POSITION, STYLE, SIZE].contains(&i) => self.option(i),
             Hit::Dock(edge) if self.page == Page::Options => self.one_of_three(POSITION, edge as i32),
+            Hit::Style(style) if self.page == Page::Options => self.one_of_three(STYLE, style as i32),
             Hit::Size(i) if self.page == Page::Options => self.one_of_three(SIZE, i as i32),
             _ => Rc::default(),
         }
@@ -868,8 +939,8 @@ impl App {
         if let Some(m) = &self.menu {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
-        let controls = [Toast, Clear, Field, Library, More, Back, PlayAll, About, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, Mini];
-        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain([0, 1, 2].map(Size)).chain((0..5).map(Choice)).find(|&h| self.place(h).has(x, y)) {
+        let controls = [Toast, Clear, Field, Library, More, Back, PlayAll, MixAll, About, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
+        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain((0..7).map(Choice)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
         if !self.list_area().has(x, y) {
@@ -878,7 +949,7 @@ impl App {
         let Some((n, (line, r))) = self.rows().into_iter().enumerate().find(|(_, (_, r))| r.has(x, y)) else { return Nothing };
         match self.buttons(n, line, r).into_iter().find(|(_, r)| r.has(x, y)) {
             Some((button, _)) => button,
-            None if matches!(line, Line::Head(_)) => Nothing,
+            None if line.heading() => Nothing,
             None => Row(n),
         }
     }
@@ -948,7 +1019,7 @@ impl App {
     fn sync(&mut self) {
         let grows = self.notch.panel.is_some();
         let panel = !self.hidden && self.open;
-        let tab = !self.hidden && (!self.open || grows);
+        let tab = !self.hidden && (grows || !self.open && self.style != Style::Off);
         unsafe {
             if tab != self.tab_on {
                 self.tab_on = tab;
@@ -986,6 +1057,7 @@ impl App {
         self.dismissed = None;
         (self.hovering, self.fresh, self.telling) = (false, false, false);
         if !self.open {
+            self.freshen();
             self.open = true;
             self.xy = self.spots().home;
             unsafe { _ = SetWindowPos(self.hwnd, None, self.xy.0, self.xy.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
@@ -999,10 +1071,9 @@ impl App {
 
     /// Starts watching for the mouse to leave, unless the panel stays anyway.
     fn guard(&mut self) {
-        self.watch.away = None;
         unsafe {
             if self.open && !self.pinned {
-                SetTimer(Some(self.hwnd), WATCH, 100, None);
+                SetTimer(Some(self.hwnd), WATCH, LOOK, None);
             } else {
                 _ = KillTimer(Some(self.hwnd), WATCH);
             }
@@ -1011,6 +1082,15 @@ impl App {
 
     fn hold(&mut self, ms: u64) {
         self.watch.hold = Some(Instant::now() + Duration::from_millis(ms));
+    }
+
+    /// The keyboard is in use, or an answer to it has come. If the panel is open without the
+    /// mouse, it stays for the next key.
+    fn touch(&mut self) {
+        self.typed = Some(Instant::now());
+        if self.watch.hold.is_some() {
+            self.hold(WELCOME);
+        }
     }
 
     fn conceal(&mut self) {
@@ -1099,18 +1179,28 @@ impl App {
         self.mouse
     }
 
-    /// Ten times a second while the panel is open: is it time to leave?
+    /// Again and again while the panel is open: is it time to leave?
     fn watch(&mut self) {
+        // On its way to another edge it leaves the mouse behind.
+        if self.glide.is_some() {
+            return;
+        }
         let p = self.mouse();
         let s = self.spots();
         // Up to the edge of the screen counts too.
-        let zone = Rc { x: self.xy.0, y: self.xy.1, w: s.size.0, h: s.size.1 }.grown(self.px(GAP + 4));
+        let (near, edge) = (self.px(3), self.px(GAP));
+        let zone = Rc { x: self.xy.0, y: self.xy.1, w: s.size.0, h: s.size.1 }.grown(near);
+        let zone = match self.edge {
+            Edge::Left => Rc { x: zone.x - edge, w: zone.w + edge, ..zone },
+            Edge::Top => Rc { y: zone.y - edge, h: zone.h + edge, ..zone },
+            Edge::Right => Rc { w: zone.w + edge, ..zone },
+        };
         let typing = unsafe {
             let front = GetForegroundWindow();
             if front != self.hwnd && !front.is_invalid() {
                 self.before = front;
             }
-            front == self.hwnd && GetFocus() == self.edit && (self.page == Page::Name || self.typed.is_some_and(|t| t.elapsed() < TYPING))
+            front == self.hwnd && GetFocus() == self.edit && self.typed.is_some_and(|t| t.elapsed() < TYPING)
         };
         let busy = typing || self.moving || self.drag.is_some() || self.lift.is_some() || self.tray.menu || self.hidden;
         if self.watch.leave(zone.has(p.x, p.y), busy, Instant::now()) {
@@ -1204,6 +1294,7 @@ impl App {
         let q = self.query();
         self.search_no += 1;
         self.results.clear();
+        self.artists.clear();
         self.note = None;
         self.searching = !q.is_empty();
         if q.is_empty() {
@@ -1211,7 +1302,7 @@ impl App {
         }
         self.visit(Page::Results);
         let (hwnd, no) = (self.hwnd.0 as isize, self.search_no);
-        spawn(move || post(hwnd, Event::Found(no, yt::search(&q))));
+        spawn(move || post(hwnd, Event::Found(no, artist::search(&q))));
     }
 
     fn roll(&mut self, to: f32, now: bool) {
@@ -1231,7 +1322,7 @@ impl App {
         if self.page == Page::Options {
             self.back();
         }
-        if self.page != Page::Results && !self.results.is_empty() {
+        if self.page != Page::Results && !(self.results.is_empty() && self.artists.is_empty()) {
             let at = self.found_at;
             self.visit(Page::Results);
             self.roll(at, true);
@@ -1256,27 +1347,40 @@ impl App {
         }
         let Some(song) = self.songs().get(i).cloned() else { return };
         self.visit(Page::Home);
-        self.play_now(song, &[], "", false);
+        self.forget_mix();
+        let id = song.id.clone();
+        self.queue.play(song);
+        self.mix(id);
+        self.begin(false);
     }
 
     /// Plays what's kept in a place, starting with song `i`. With `auto`, songs that won't
     /// play are skipped from the start.
     fn play_kept(&mut self, place: Place, i: usize, auto: bool) {
-        let songs = self.kept(place).get(i..).unwrap_or_default().to_vec();
-        if let Some((song, then)) = songs.split_first() {
-            self.play_now(song.clone(), then, &self.name_of(place), auto);
+        let songs = self.kept(place).to_vec();
+        if i < songs.len() {
+            self.forget_mix();
+            self.queue.play_list(songs, i, &self.name_of(place));
+            self.begin(auto);
         }
     }
 
-    fn play_now(&mut self, song: Song, then: &[Song], from: &str, auto: bool) {
+    /// Plays all of it from the first song, or in any order.
+    fn play_all(&mut self, place: Place, shuffle: bool) {
+        self.queue.shuffle = shuffle;
+        let i = if shuffle { queue::any(self.kept(place).len()) } else { 0 };
+        self.play_kept(place, i, true);
+    }
+
+    /// Similar songs that are on their way belong to what played before.
+    fn forget_mix(&mut self) {
         self.mix_no += 1;
         self.mixing = false;
+    }
+
+    /// The user has picked something to play.
+    fn begin(&mut self, auto: bool) {
         self.fails = 0;
-        let id = song.id.clone();
-        self.queue.play(song, then, from);
-        if then.is_empty() {
-            self.mix(id);
-        }
         // Long enough to see the song start, when it was picked without the mouse.
         self.hold(2500);
         self.start(auto);
@@ -1294,7 +1398,8 @@ impl App {
 
     /// Makes sure there's something to play later on.
     fn refill(&mut self) {
-        if self.queue.next().len() < 3
+        if !self.queue.come_round()
+            && self.queue.next().len() < 3
             && let Some(last) = self.queue.last().map(|s| s.id.clone())
         {
             self.mix(last);
@@ -1454,6 +1559,43 @@ impl App {
 
     // ---- the song that plays ----
 
+    /// Keeps what plays for the next time the app starts.
+    fn remember(&self, at_once: bool) {
+        session::save(&self.queue, self.pos.as_secs_f64(), at_once);
+    }
+
+    /// Goes back to what played when the app was closed, but doesn't play it yet.
+    fn resume(&mut self, was: Session) {
+        self.queue = was.queue;
+        if self.song().is_some() {
+            self.pos = Duration::from_secs_f64(was.secs.min(f64::from(self.length()) - 2.0).max(0.0));
+            self.base = self.pos;
+            self.name_windows();
+            self.fetch_art();
+        }
+    }
+
+    /// The song's name for the window and the icon.
+    fn name_windows(&mut self) {
+        let Some(song) = self.song() else { return };
+        let name = format!("{} – {}", song.title, song.artist);
+        unsafe { _ = SetWindowTextW(self.hwnd, PCWSTR(wide(&name).as_ptr())) };
+        self.tray.say(self.hwnd, name);
+    }
+
+    /// Tells Windows what plays, for its own panel and the media keys. Only once something has
+    /// played, so that the keys keep working for other apps until then.
+    fn tell_windows(&mut self) {
+        let playing = !self.paused;
+        if self.media.is_none() && playing && self.song().is_some() {
+            let hwnd = self.hwnd.0 as isize;
+            self.media = Media::new(self.hwnd, move |key| post(hwnd, Event::Key(key))).ok();
+        }
+        if let (Some(m), Some(song)) = (&mut self.media, self.queue.now()) {
+            m.tell(song, playing);
+        }
+    }
+
     /// Starts the queue's current song from its beginning.
     fn start(&mut self, auto: bool) {
         self.silence();
@@ -1466,20 +1608,19 @@ impl App {
         self.asked_ahead.clear();
         // Its name appears on the notch if the panel is away.
         (self.fresh, self.telling) = (!self.open, false);
-        let Some(song) = self.song().cloned() else { return };
-        self.buf = self.ahead.take().and_then(|(id, b)| {
-            if id == song.id {
+        let Some(id) = self.song().map(|s| s.id.clone()) else { return };
+        self.buf = self.ahead.take().and_then(|(ahead, b)| {
+            if ahead == id {
                 return Some(b);
             }
             b.cancel();
             None
         });
-        let name = format!("{} – {}", song.title, song.artist);
-        unsafe { _ = SetWindowTextW(self.hwnd, PCWSTR(wide(&name).as_ptr())) };
-        self.tray.say(self.hwnd, name);
+        self.name_windows();
         self.fetch_art();
         self.load(Duration::ZERO);
         self.refill();
+        self.remember(false);
         // The queue has moved on, if that's what is on screen.
         self.roll(self.scroll_to, false);
     }
@@ -1535,6 +1676,7 @@ impl App {
                 d.log_on_drop(false);
             }
         }
+        self.queue.lasts(buf.secs.round() as u32);
         self.buf = Some(buf);
         self.base = at;
         self.pos = at;
@@ -1548,6 +1690,7 @@ impl App {
         let player = Player::connect_new(device.mixer());
         if self.paused {
             player.pause();
+            unsafe { SetTimer(Some(self.hwnd), REST, 30_000, None) };
         }
         let no = self.play_no;
         player.set_volume(self.loudness());
@@ -1579,6 +1722,9 @@ impl App {
             self.paused = true;
             self.trouble = "Connection lost. Press play to go on".into();
             return self.redraw();
+        }
+        if self.queue.repeat == Repeat::One {
+            return self.seek(0.0);
         }
         self.go(1, true);
     }
@@ -1624,6 +1770,7 @@ impl App {
                 p.pause();
                 // Lets go of the speakers after a while, so the PC can go to sleep.
                 unsafe { SetTimer(Some(self.hwnd), REST, 30_000, None) };
+                self.remember(false);
             }
             Some(p) => p.play(),
             None if !self.paused && !self.loading => self.load(self.base),
@@ -1690,6 +1837,24 @@ impl App {
         }
     }
 
+    fn shuffle(&mut self) {
+        self.queue.set_shuffle(!self.queue.shuffle);
+        self.refill();
+        self.remember(false);
+        self.redraw();
+    }
+
+    fn repeat(&mut self) {
+        self.queue.set_repeat(match self.queue.repeat {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        });
+        self.refill();
+        self.remember(false);
+        self.redraw();
+    }
+
     /// Volume as the ear hears it.
     fn loudness(&self) -> f32 {
         if self.muted { 0.0 } else { self.volume * self.volume }
@@ -1714,15 +1879,23 @@ impl App {
         match e {
             Event::Found(no, r) if no == self.search_no => {
                 self.searching = false;
-                self.typed = Some(Instant::now());
+                self.touch();
                 match r {
-                    Ok(l) if l.is_empty() => self.note = Some(("\u{e721}", "No songs found".into(), "Check the spelling, or try the artist")),
-                    Ok(l) => self.results = l,
+                    Ok((songs, first, others)) => {
+                        if songs.is_empty() && first.is_none() && others.is_empty() {
+                            self.note = Some(("\u{e721}", "Nothing found".into(), "Check the spelling, or try another word"));
+                        }
+                        self.results = songs;
+                        self.first_artist = first.is_some();
+                        self.artists = first.into_iter().chain(others).collect();
+                    }
                     Err(e) => self.note = Some(("\u{e7ba}", say(&e), "Press Enter to try again")),
                 }
                 self.found_at = 0.0;
                 self.redraw();
             }
+            Event::Shelf(no, page) => self.shelf_came(no, page),
+            Event::Every(no, songs) => self.every_came(no, songs),
             Event::Thumb(url, picture) => {
                 // (One asked for before the display scaling changed has the wrong size.)
                 if picture.as_ref().is_none_or(|p| p.size == self.px(THUMB)) {
@@ -1760,6 +1933,9 @@ impl App {
             }
             Event::Ended(no) if no == self.play_no => self.ended(),
             Event::AudioLost => self.audio_lost(),
+            Event::Key(media::Key::Next) => self.go(1, false),
+            Event::Key(media::Key::Previous) => self.go(-1, false),
+            Event::Key(key) if self.paused == (key == media::Key::Play) => self.toggle(),
             Event::Unsaved if self.library.locked() => self.tell(library::LOCKED.into(), None),
             Event::Unsaved => self.tell("Couldn't save your library\nIt tries again with your next change".into(), None),
             _ => {}
@@ -1822,9 +1998,21 @@ impl App {
             }
             Hit::PlayAll => {
                 if let Page::Songs(place) = self.page {
-                    self.play_kept(place, 0, true);
+                    self.play_all(place, false);
                 }
             }
+            Hit::MixAll => {
+                if let Page::Songs(place) = self.page {
+                    self.play_all(place, true);
+                }
+            }
+            Hit::By => {
+                if let Some(s) = self.song().cloned() {
+                    self.go_to_artist(s);
+                }
+            }
+            Hit::Shuffle => self.shuffle(),
+            Hit::Repeat => self.repeat(),
             Hit::About => {
                 if let Page::Songs(Place::Playlist(no)) = self.page {
                     let items = self.playlist_items(no, false);
@@ -1872,6 +2060,7 @@ impl App {
             }
             Hit::Choice(i) => self.choose(i),
             Hit::Dock(edge) => self.dock(edge),
+            Hit::Style(style) => self.set_style(style),
             Hit::Size(i) => self.resize(notch::SIZES[i]),
             Hit::Bar | Hit::Volume => {
                 self.drag = Some(hit);
@@ -1891,7 +2080,17 @@ impl App {
             Some(&Line::Playlist(no)) if self.page == Page::Choose => self.add_to(no),
             Some(&Line::Playlist(no)) => self.open(Page::Songs(Place::Playlist(no))),
             Some(Line::New) => self.ask_name(Naming::New(self.choosing.clone().filter(|_| self.page == Page::Choose))),
-            Some(Line::Head(_)) | None => {}
+            Some(&line @ (Line::Artist(_) | Line::Album(_))) => {
+                if let Some(card) = self.card_on(line).cloned() {
+                    self.show_shelf(matches!(line, Line::Artist(_)), card);
+                }
+            }
+            Some(Line::Every) => {
+                if let Page::Songs(Place::Shelf(no)) = self.page {
+                    self.open(Page::Songs(Place::Every(no)));
+                }
+            }
+            Some(Line::Head(_) | Line::Label(_)) | None => {}
         }
     }
 
@@ -1927,6 +2126,9 @@ impl App {
         if let (Line::Song(i), Page::Songs(Place::Playlist(no))) = (line, self.page) {
             items.push(Do::TakeOut(no, i));
         }
+        if !song.artist.is_empty() && !self.at_artist(&song) {
+            items.push(Do::Artist);
+        }
         self.show_menu(Topic::Song(song), items, Some(n), by, button);
         true
     }
@@ -1943,7 +2145,9 @@ impl App {
         let (top, bottom) = (self.px(LIST - 4), self.px(HEIGHT - 6));
         let x = if button { by.x + by.w - w } else { by.x }.min(self.px(WIDTH - 8) - w).max(self.px(8));
         let below = by.y + by.h + gap;
-        let y = if below + h <= bottom { below } else { (by.y - gap - h).max(top) };
+        let above = by.y - gap - h;
+        // Without room for all of it on either side, it covers as little of the button as it can.
+        let y = if below + h - bottom <= (top - above).max(0) { below.min(bottom - h) } else { above.max(top) };
         self.menu = Some(Menu { about, items, line, spot: Rc { x, y, w, h }, sure: false });
         self.selected = None;
         self.redraw();
@@ -1966,7 +2170,8 @@ impl App {
                     self.keep();
                 }
             }
-            (Do::PlayAll, Topic::Playlist(no)) => self.play_kept(Place::Playlist(no), 0, true),
+            (Do::Artist, Topic::Song(s)) => self.go_to_artist(s),
+            (Do::PlayAll, Topic::Playlist(no)) => self.play_all(Place::Playlist(no), false),
             (Do::EnqueueAll, Topic::Playlist(no)) => self.enqueue(self.kept(Place::Playlist(no)).to_vec(), false),
             (Do::Rename, Topic::Playlist(no)) => self.ask_name(Naming::Rename(no)),
             (Do::Delete, Topic::Playlist(no)) if menu.sure => self.delete(no),
@@ -2041,8 +2246,25 @@ impl App {
                 self.autostart = starts_with_windows();
                 self.redraw();
             }
+            2 => {
+                self.wants_shortcut = !self.shortcut;
+                if !self.wants_shortcut {
+                    unsafe { _ = UnregisterHotKey(Some(self.hwnd), SHORTCUT) };
+                    self.shortcut = false;
+                } else if !self.take_shortcut() {
+                    self.tell("Another app uses Ctrl+Alt+M".into(), None);
+                }
+                self.save();
+                self.redraw();
+            }
             _ => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
         }
+    }
+
+    /// Asks Windows for Ctrl+Alt+M. False if another app has it.
+    fn take_shortcut(&mut self) -> bool {
+        self.shortcut = unsafe { RegisterHotKey(Some(self.hwnd), SHORTCUT, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_M.0.into()) }.is_ok();
+        self.shortcut
     }
 
     /// Moves to another edge of the screen.
@@ -2116,9 +2338,7 @@ impl App {
 
     /// A key, pressed in the search box (`typing`) or elsewhere on the panel.
     fn key(&mut self, key: u16, typing: bool) {
-        if typing {
-            self.typed = Some(Instant::now());
-        }
+        self.touch();
         match VIRTUAL_KEY(key) {
             VK_RETURN if self.page == Page::Name => self.name(),
             VK_RETURN => match self.selected {
@@ -2145,7 +2365,7 @@ impl App {
     /// Moves the keyboard's choice to the next line, or the one before.
     fn select(&mut self, down: bool) {
         let lines = self.lines();
-        let able = |n: &usize| !matches!(lines[*n], Line::Head(_));
+        let able = |n: &usize| !lines[*n].heading();
         let n = match self.selected.filter(|&n| n < lines.len()) {
             None => (0..lines.len()).find(able),
             Some(n) if down => (n + 1..lines.len()).find(able).or(Some(n)),
@@ -2218,8 +2438,9 @@ impl App {
             Edge::Top => "top",
             Edge::Right => "right",
         };
+        let style = Style::NAMES[self.style as usize];
         if let Some(p) = settings_path() {
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.pinned, self.volume);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nshortcut={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.wants_shortcut, self.pinned, self.volume);
             _ = std::fs::write(p, s);
         }
     }
@@ -2242,6 +2463,11 @@ fn dropped(edge: Edge, r: RECT, screen: RECT, near: i32) -> Edge {
     } else {
         side
     }
+}
+
+fn saved_style(text: &str) -> Style {
+    let i = Style::NAMES.iter().position(|n| setting::<String>(text, "style").as_deref() == Some(n));
+    Style::ALL[i.unwrap_or(0)]
 }
 
 fn settings_path() -> Option<std::path::PathBuf> {
@@ -2352,6 +2578,7 @@ extern "system" fn tab_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             }
             WM_RBUTTONUP => {
                 with(|a| {
+                    a.freshen();
                     a.show_options(true);
                     a.reveal();
                 });
@@ -2378,6 +2605,10 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_KEYDOWN => with(|a| a.key(wp.0 as u16, false)),
             SHOW => {
                 call(hwnd);
+                Some(())
+            }
+            WM_HOTKEY => {
+                shortcut(hwnd);
                 Some(())
             }
             TRAY => {
@@ -2487,7 +2718,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_RBUTTONUP => with(|a| a.right_click(x, y)),
             WM_NCRBUTTONUP => with(|a| a.show_options(a.page != Page::Options)),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => with(|a| {
-                a.typed = Some(Instant::now());
+                a.touch();
                 // Enter searches again now, rather than play the chosen line.
                 a.selected = None;
                 a.redraw();
@@ -2518,9 +2749,15 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 a.awake = (lp.0 as *const POWERBROADCAST_SETTING).as_ref().is_none_or(|s| s.Data[0] != 0);
                 a.nudge();
             }),
+            // Windows shuts down. It doesn't wait for the rest.
+            WM_ENDSESSION if wp.0 != 0 => with(|a| {
+                a.remember(true);
+                a.library.finish();
+            }),
             WM_DESTROY => {
                 with(|a| {
                     a.save();
+                    a.remember(true);
                     a.library.finish();
                     a.silence();
                     a.tray.remove(hwnd);
@@ -2543,16 +2780,34 @@ fn call(hwnd: HWND) {
     focus_search(hwnd);
 }
 
+/// The search shortcut: opens the panel, or sends it back.
+fn shortcut(hwnd: HWND) {
+    let front = unsafe { GetForegroundWindow() } == hwnd;
+    match with(|a| (a.open, a.hidden)) {
+        // Something is full screen, and stays that way.
+        Some((_, true)) | None => {}
+        Some((true, _)) if front => _ = with(|a| a.conceal()),
+        _ => call(hwnd),
+    }
+}
+
 /// Puts the keyboard in the search box. Not from inside `with`, so that the messages this
 /// causes arrive.
 fn focus_search(hwnd: HWND) {
     let edit = with(|a| {
-        a.before = unsafe { GetForegroundWindow() };
+        let front = unsafe { GetForegroundWindow() };
+        if front != a.hwnd {
+            a.before = front;
+        }
         a.edit
     });
     unsafe {
         if SetForegroundWindow(hwnd).as_bool() {
             _ = SetFocus(edit);
+        }
+        // What's in there goes with the first letter.
+        if let Some(edit) = edit {
+            SendMessageW(edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
         }
     }
 }
@@ -2608,8 +2863,12 @@ pub fn run() -> Result<()> {
             left: 0,
             monitor,
             size,
+            style: saved_style(&saved),
             notch_fonts: Fonts::new(dpi as f32 / 96.0 * size),
             tray: Tray::new(),
+            media: None,
+            shortcut: false,
+            wants_shortcut: setting(&saved, "shortcut").unwrap_or(true),
             pinned: setting(&saved, "pinned").unwrap_or(false),
             open: false,
             glide: None,
@@ -2621,6 +2880,7 @@ pub fn run() -> Result<()> {
             moving: false,
             mouse: POINT { x: i32::MIN, y: i32::MIN },
             peeking: false,
+            gone: None,
             before: HWND::default(),
             hidden: false,
             panel_on: false,
@@ -2649,6 +2909,11 @@ pub fn run() -> Result<()> {
             naming: None,
             aside: String::new(),
             results: vec![],
+            artists: vec![],
+            first_artist: false,
+            shelves: vec![],
+            last_shelf: 0,
+            by_wide: Cell::new(0),
             searching: false,
             note: None,
             found_at: 0.0,
@@ -2684,8 +2949,12 @@ pub fn run() -> Result<()> {
         app.left = setting(&saved, "left").unwrap_or(left);
         app.set_look(Look::new(None, app.px(WIDTH), app.px(HEIGHT)));
         app.fit();
-        if !app.library.is_empty() {
+        app.resume(session::open());
+        if app.song().is_none() && !app.library.is_empty() {
             app.visit(Page::Library);
+        }
+        if app.wants_shortcut {
+            app.take_shortcut();
         }
         if let Some(t) = trouble {
             app.tell(t.into(), None);
@@ -2753,6 +3022,7 @@ mod tests {
         assert_eq!(saved_edge("x=13\ntop=241\nright=false\npinned=false\nvolume=0.67\n"), Edge::Left);
         assert_eq!(saved_edge("right=true\n"), Edge::Right);
         assert_eq!(saved_edge("x=5\ny=3\nedge=top\ntop=241\nleft=600\n"), Edge::Top);
+        assert_eq!([saved_style("notch=1.25\n"), saved_style("style=little\n"), saved_style("style=off\n"), saved_style("style=?\n")], [Style::Full, Style::Little, Style::Off, Style::Full]);
         assert_eq!(setting::<i32>("x=5\ny=3\nedge=top\ntop=241\nleft=600\n", "left"), Some(600));
     }
 
@@ -2794,27 +3064,16 @@ mod tests {
         let now = Instant::now();
         let mut w = Watch::default();
         assert!(!w.leave(true, false, now));
-        assert!(!w.leave(false, false, now + t(100)));
-        assert!(!w.leave(false, false, now + t(500)));
-        assert!(w.leave(false, false, now + t(560)));
-
-        // A short trip outside doesn't count, and neither does being busy.
-        let mut w = Watch::default();
-        assert!(!w.leave(false, false, now));
-        assert!(!w.leave(true, false, now + t(300)));
-        assert!(!w.leave(false, false, now + t(400)));
-        assert!(!w.leave(false, true, now + t(2000)));
-        assert!(!w.leave(false, false, now + t(2100)));
-        assert!(w.leave(false, false, now + t(2600)));
+        assert!(w.leave(false, false, now + t(25)));
+        // In the middle of a drag, or of typing, it stays.
+        assert!(!w.leave(false, true, now + t(50)));
 
         // Just opened without the mouse: stays a while, or until the mouse has been there.
-        let mut w = Watch { hold: Some(now + t(5000)), ..Watch::default() };
+        let mut w = Watch { hold: Some(now + t(5000)) };
         assert!(!w.leave(false, false, now + t(4900)));
-        assert!(!w.leave(false, false, now + t(5000)));
-        assert!(w.leave(false, false, now + t(5500)));
-        let mut w = Watch { hold: Some(now + t(5000)), ..Watch::default() };
+        assert!(w.leave(false, false, now + t(5000)));
+        let mut w = Watch { hold: Some(now + t(5000)) };
         assert!(!w.leave(true, false, now + t(100)));
-        assert!(!w.leave(false, false, now + t(200)));
-        assert!(w.leave(false, false, now + t(700)));
+        assert!(w.leave(false, false, now + t(125)));
     }
 }

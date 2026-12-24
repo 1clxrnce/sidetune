@@ -4,6 +4,7 @@ use super::*;
 
 /// On top of the accent, or of white.
 const INK: u32 = 0x17171d;
+const SHUFFLE: &str = "\u{e8b1}";
 
 impl App {
     pub(super) fn paint(&self, dc: HDC) {
@@ -81,14 +82,24 @@ impl App {
         let hint = draw::hint(self.look.field);
         c.text(if naming { "\u{e70f}" } else { "\u{e721}" }, Rc { x: field.x + self.px(4), w: self.px(32), ..field }, f.icon, hint, Align::Center);
         self.icon(c, Hit::Clear, "\u{e711}", f.icon_small, hint);
-        let library = matches!(self.page, Page::Library | Page::Songs(_));
+        let library = matches!(self.page, Page::Library | Page::Songs(Place::Liked | Place::Playlist(_)));
         self.icon(c, Hit::Library, "\u{e8f1}", f.icon, if library { self.look.accent } else { dim });
         self.icon(c, Hit::More, "\u{e712}", f.icon, if self.page == Page::Options { self.look.accent } else { dim });
         if let Some((title, more)) = self.title() {
             self.icon(c, Hit::Back, "\u{e72b}", f.icon_small, dim);
             let lines = if more.is_empty() { [54, 0] } else { [47, 65] };
-            c.text(&title, self.rc(48, lines[0], WIDTH - 130, 36), f.bold, TEXT, Align::Left);
-            c.text(&more, self.rc(48, lines[1], WIDTH - 130, 36), f.small, dim, Align::Left);
+            let mut x = 48;
+            if let Some(s) = self.open_shelf() {
+                let r = self.rc(46, 53, THUMB, THUMB);
+                self.paint_cover(c, r, if s.is_artist() { r.w as f32 / 2.0 } else { self.px(8) as f32 }, self.covers.get(&s.card().thumb));
+                x += 46;
+            }
+            // Up to the first button.
+            let end = [Hit::About, Hit::PlayAll, Hit::MixAll].map(|h| self.place(h)).into_iter().filter(|r| r.w > 0).map(|r| r.x).min().unwrap_or(self.px(WIDTH - 14));
+            let line = |y| Rc { w: end - self.px(x + 4), ..self.rc(x, y, 0, 36) };
+            c.text(&title, line(lines[0]), f.bold, TEXT, Align::Left);
+            c.text(&more, line(lines[1]), f.small, dim, Align::Left);
+            self.icon(c, Hit::MixAll, SHUFFLE, f.icon, dim);
             let play = self.place(Hit::PlayAll);
             if play.w > 0 {
                 let r = if self.hover == Hit::PlayAll { play } else { play.grown(-self.px(2)) };
@@ -111,7 +122,7 @@ impl App {
     }
 
     fn paint_welcome(&self, c: &mut Canvas) {
-        self.paint_message(c, "\u{ec4f}", "What do you want to hear?", "Type a song or artist, then press Enter");
+        self.paint_message(c, "\u{ec4f}", "What do you want to hear?", "Type a song or an artist, then press Enter");
         if !self.pinned {
             c.text("Slides away by itself. Right-click to keep it open.", self.rc(8, HEIGHT - 36, WIDTH - 16, 18), self.fonts.small, self.look.dim, Align::Center);
         }
@@ -148,7 +159,14 @@ impl App {
 
         c.text(&song.title, self.rc(20, 269, WIDTH - 40, 24), f.title, TEXT, Align::Center);
         let (about, color) = self.about();
-        c.text(about, self.rc(20, 293, WIDTH - 40, 18), f.small, color, Align::Center);
+        self.by_wide.set(c.width(about, f.small) + self.px(12));
+        // (It leads to the artist.)
+        let on = self.hover == Hit::By;
+        c.text(about, self.rc(20, 293, WIDTH - 40, 18), f.small, if on { TEXT } else { color }, Align::Center);
+        if on {
+            let r = self.place(Hit::By);
+            c.round(Rc { x: r.x + self.px(6), y: r.y + r.h - self.px(3), w: r.w - self.px(12), h: 1 }, 0.0, TEXT, 0.7);
+        }
 
         let dragging = self.drag == Some(Hit::Bar);
         let at = if dragging { self.drag_to } else { self.progress() };
@@ -172,6 +190,9 @@ impl App {
         self.icon(c, Hit::Queue, "\u{e90b}", f.icon, if self.queue.next().iter().any(|e| e.why == Why::Added) { self.look.accent } else { dim });
         self.paint_heart(c, Hit::Like, self.place(Hit::Like), song);
         self.icon(c, Hit::AddTo, "\u{ecc8}", f.icon, dim);
+        self.icon(c, Hit::Shuffle, SHUFFLE, f.icon, if self.queue.shuffle { self.look.accent } else { dim });
+        let repeat = self.queue.repeat;
+        self.icon(c, Hit::Repeat, if repeat == Repeat::One { "\u{e8ed}" } else { "\u{e8ee}" }, f.icon, if repeat == Repeat::Off { dim } else { self.look.accent });
         self.icon(c, Hit::Mute, self.speaker(), f.icon, dim);
         self.slider(c, Hit::Volume, if self.muted { 0.0 } else { self.volume }, draw::mix(dim, WHITE, 0.4));
     }
@@ -217,21 +238,26 @@ impl App {
 
     fn paint_results(&self, c: &mut Canvas) {
         if self.searching {
-            // Where the results will be.
-            let area = self.list_area();
-            c.clip(Some(area));
-            for i in 0..=area.h / self.px(ROW) {
-                let y = LIST + i * ROW;
-                c.round(self.rc(16, y + 6, THUMB, THUMB), self.px(8) as f32, WHITE, 0.08);
-                c.round(self.rc(66, y + 12, 150 - i * 37 % 60, 10), self.px(5) as f32, WHITE, 0.09);
-                c.round(self.rc(66, y + 29, 86 - i * 23 % 40, 8), self.px(4) as f32, WHITE, 0.06);
-            }
-            c.clip(None);
+            self.paint_waiting(c);
         } else if let Some((icon, title, more)) = &self.note {
             self.paint_message(c, icon, title, more);
         } else {
             self.paint_rows(c);
         }
+    }
+
+    /// Where the lines will be that are on their way.
+    fn paint_waiting(&self, c: &mut Canvas) {
+        let area = self.list_area();
+        let top = LIST + if self.title().is_some() { HEAD } else { 0 };
+        c.clip(Some(area));
+        for i in 0..=area.h / self.px(ROW) {
+            let y = top + i * ROW;
+            c.round(self.rc(16, y + 6, THUMB, THUMB), self.px(8) as f32, WHITE, 0.08);
+            c.round(self.rc(66, y + 12, 150 - i * 37 % 60, 10), self.px(5) as f32, WHITE, 0.09);
+            c.round(self.rc(66, y + 29, 86 - i * 23 % 40, 8), self.px(4) as f32, WHITE, 0.06);
+        }
+        c.clip(None);
     }
 
     fn paint_queue(&self, c: &mut Canvas) {
@@ -245,7 +271,15 @@ impl App {
     }
 
     fn paint_songs(&self, c: &mut Canvas, place: Place) {
-        if !self.songs().is_empty() {
+        if let Some(s) = self.open_shelf() {
+            if let Some(why) = &s.trouble {
+                self.paint_message(c, "\u{e7ba}", why, "Go back and try again");
+            } else if s.loading() || matches!(place, Place::Every(_)) && s.more {
+                self.paint_waiting(c);
+            } else {
+                self.paint_rows(c);
+            }
+        } else if !self.songs().is_empty() {
             self.paint_rows(c);
         } else if place == Place::Liked {
             self.paint_message(c, "\u{eb51}", "No liked songs yet", "Click the heart on songs you like");
@@ -270,8 +304,8 @@ impl App {
             if r.y >= area.y + area.h {
                 break;
             }
-            if let Line::Head(why) = line {
-                self.paint_heading(c, n, r, why);
+            if line.heading() {
+                self.paint_heading(c, n, r, line);
             } else if !self.lift.as_ref().is_some_and(|l| l.moving && self.added_on(line).is_some_and(|e| e.no == l.no)) {
                 let on = self.lift.is_none() && self.hover.row() == Some(n) || self.selected == Some(n) || self.menu.as_ref().is_some_and(|m| m.line == Some(n));
                 if on {
@@ -279,6 +313,7 @@ impl App {
                 }
                 match line {
                     Line::Liked | Line::Playlist(_) | Line::New => self.paint_place(c, n, line, r, on),
+                    Line::Artist(_) | Line::Album(_) | Line::Every => self.paint_way(c, line, r),
                     _ => self.paint_row(c, n, line, r, on),
                 }
             }
@@ -308,20 +343,45 @@ impl App {
         c.round(r, radius, self.look.card, 1.0);
     }
 
-    fn paint_heading(&self, c: &mut Canvas, n: usize, r: Rc, why: Why) {
-        let text = match why {
-            Why::Added => "Your songs".into(),
-            Why::Playlist => format!("Next from {}", self.queue.from),
-            Why::Similar => "Similar songs".into(),
+    fn paint_heading(&self, c: &mut Canvas, n: usize, r: Rc, heading: Line) {
+        let text = match heading {
+            Line::Head(Why::Added) => "Your songs".into(),
+            Line::Head(Why::Playlist) => format!("Next from {}", self.queue.from),
+            Line::Label(text) => text.into(),
+            _ => "Similar songs".into(),
         };
         let (f, line) = (self.fonts.small, Rc { x: r.x + self.px(8), y: r.y + self.px(3), w: r.w - self.px(70), h: self.px(24) });
         c.text(&text, line, f, self.look.dim, Align::Left);
-        for (hit, r) in self.buttons(n, Line::Head(why), r) {
+        for (hit, r) in self.buttons(n, heading, r) {
             if self.hover == hit {
                 c.round(r, r.h as f32 / 2.0, WHITE, 0.12);
             }
             c.text("Clear", r, f, self.look.accent, Align::Center);
         }
+    }
+
+    /// A line that leads to another page: an artist, an album, or all songs of an artist.
+    fn paint_way(&self, c: &mut Canvas, line: Line, r: Rc) {
+        let (f, dim) = (&self.fonts, self.look.dim);
+        let tile = Rc { x: r.x + self.px(8), ..r.middle(self.px(THUMB)) };
+        let x = tile.x + tile.w + self.px(12);
+        let w = r.x + r.w - self.px(34) - x;
+        if let Some(card) = self.card_on(line) {
+            let artist = matches!(line, Line::Artist(_));
+            self.paint_cover(c, tile, if artist { tile.w as f32 / 2.0 } else { self.px(8) as f32 }, self.covers.get(&card.thumb));
+            let about = if !artist { card.about.clone() } else if card.about.is_empty() { "Artist".into() } else { format!("Artist · {}", card.about) };
+            c.text(&card.name, Rc { x, y: r.y + self.px(6), w, h: self.px(20) }, f.bold, TEXT, Align::Left);
+            c.text(&about, Rc { x, y: r.y + self.px(25), w, h: self.px(18) }, f.small, dim, Align::Left);
+        } else {
+            c.round(tile, self.px(8) as f32, WHITE, 0.08);
+            c.text("\u{e8d6}", tile, f.icon, dim, Align::Center);
+            let text = match self.open_shelf() {
+                Some(s) if !s.more => format!("All {}", count(s.songs().len())),
+                _ => "All songs".into(),
+            };
+            c.text(&text, Rc { x, w, ..r }, f.bold, TEXT, Align::Left);
+        }
+        c.text("\u{e76c}", Rc { x: r.x + r.w - self.px(30), w: self.px(20), ..r }, f.icon_small, dim, Align::Center);
     }
 
     /// A line that isn't a song: the liked songs, a playlist, or "New playlist".
@@ -409,7 +469,7 @@ impl App {
             c.text(icon, b, if icon == "\u{e711}" { f.icon_small } else { f.icon }, if self.hover == hit { TEXT } else { dim }, Align::Center);
             end = end.min(b.x - self.px(2));
         }
-        if !on && !added {
+        if !on && !added && s.secs > 0 {
             c.text(&clock(s.secs.into()), Rc { x: r.x + r.w - self.px(56), w: self.px(46), ..r }, f.small, dim, Align::Right);
         }
         let x = thumb.x + thumb.w + self.px(12);
@@ -434,6 +494,7 @@ impl App {
                 Do::Like => ("\u{eb51}", "Add to liked songs"),
                 Do::Unqueue(_) => ("\u{e711}", "Remove from queue"),
                 Do::TakeOut(..) => ("\u{e711}", "Remove from this playlist"),
+                Do::Artist => ("\u{e77b}", "Go to artist"),
                 Do::PlayAll => ("\u{e768}", "Play"),
                 Do::Rename => ("\u{e70f}", "Rename"),
                 Do::Delete if menu.sure => ("\u{e74d}", "Click again to delete"),
@@ -516,10 +577,13 @@ impl App {
     fn paint_options(&self, c: &mut Canvas) {
         self.paint_three(c, [(Edge::Left, "Left"), (Edge::Top, "Top"), (Edge::Right, "Right")].map(|(e, s)| (Hit::Dock(e), s, self.edge == e)));
         self.paint_three(c, [(0, "S"), (1, "M"), (2, "L")].map(|(i, s)| (Hit::Size(i), s, self.size == notch::SIZES[i])));
+        self.paint_three(c, [(Style::Full, "Full"), (Style::Little, "Little"), (Style::Off, "Off")].map(|(l, s)| (Hit::Style(l), s, self.style == l)));
         let rows = [
             ("\u{e718}", "Keep open", Some(self.pinned)),
             ("\u{e770}", "Start with Windows", Some(self.autostart)),
+            ("\u{e765}", "Search with Ctrl+Alt+M", Some(self.shortcut)),
             ("\u{e7c2}", "Position", None),
+            ("\u{e7f4}", "Notch", None),
             ("\u{e740}", "Notch size", None),
             ("\u{e7e8}", "Quit SideTune", None),
         ];

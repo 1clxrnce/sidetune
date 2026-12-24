@@ -58,7 +58,7 @@ fn read(file: &Path) -> std::io::Result<Library> {
 
 /// Tries again for a moment when something fails: a backup or virus scanner may have the
 /// file open just now.
-fn patiently<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+pub fn patiently<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     for _ in 0..8 {
         match f() {
             Err(e) if ![ErrorKind::NotFound, ErrorKind::InvalidData].contains(&e.kind()) => std::thread::sleep(Duration::from_millis(60)),
@@ -69,7 +69,7 @@ fn patiently<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T>
 }
 
 /// Never leaves half a file: the new one is complete before it takes the old one's place.
-fn write(file: &Path, text: &[u8]) -> std::io::Result<()> {
+pub fn write(file: &Path, text: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -234,7 +234,7 @@ mod tests {
     use std::sync::mpsc::channel;
 
     fn song(id: &str) -> Song {
-        Song { id: id.into(), title: format!("Tíťle {id} \"★\""), artist: "Someone & Co".into(), secs: 200, thumb: format!("https://x/{id}=w60") }
+        Song { id: id.into(), title: format!("Tíťle {id} \"★\""), artist: "Someone & Co".into(), secs: 200, thumb: format!("https://x/{id}=w60"), ..Song::default() }
     }
 
     /// A folder of its own for each test.
