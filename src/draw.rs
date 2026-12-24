@@ -64,6 +64,12 @@ impl Rc {
         Rc { x, y, w: (self.x + self.w).clamp(x, w) - x, h: (self.y + self.h).clamp(y, h) - y }
     }
 
+    /// What it has in common with another one.
+    pub fn overlap(&self, r: Rc) -> Rc {
+        let (x, y) = (self.x.max(r.x), self.y.max(r.y));
+        Rc { x, y, w: ((self.x + self.w).min(r.x + r.w) - x).max(0), h: ((self.y + self.h).min(r.y + r.h) - y).max(0) }
+    }
+
     /// A square of `size` in the middle.
     pub fn middle(&self, size: i32) -> Rc {
         Rc { x: self.x + (self.w - size) / 2, y: self.y + (self.h - size) / 2, w: size, h: size }
@@ -172,7 +178,7 @@ pub fn pack(c: [f32; 3]) -> u32 {
 }
 
 /// How bright a colour looks, 0 to 255.
-fn luma(c: [f32; 3]) -> f32 {
+pub fn luma(c: [f32; 3]) -> f32 {
     0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
 }
 
@@ -181,8 +187,59 @@ pub fn mix(under: u32, over: u32, a: f32) -> u32 {
     pack(std::array::from_fn(|i| (u[i] + (o[i] - u[i]) * a).round()))
 }
 
+/// How well one colour can be read on another (the WCAG contrast, 1 to 21).
+pub fn contrast(a: u32, b: u32) -> f32 {
+    let light = |c: u32| {
+        let [r, g, b] = rgb(c).map(|v| if v / 255.0 <= 0.04 { v / 255.0 / 12.92 } else { ((v / 255.0 + 0.055) / 1.055).powf(2.4) });
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    light(a).max(light(b)) / light(a).min(light(b))
+}
+
+/// An accent, made lighter if it would get lost on `behind`.
+pub fn over(mut accent: u32, behind: u32) -> u32 {
+    for _ in 0..12 {
+        if contrast(accent, behind) >= 3.6 {
+            break;
+        }
+        accent = mix(accent, WHITE, 0.12);
+    }
+    accent
+}
+
+/// Colours for every pixel of `w` by `h`, smooth between coarse ones (a cubic B-spline, first
+/// across, then down), with a fine pattern of ±½ so that dark areas don't show bands. `x` and
+/// `y` say which cell a pixel is at; `cell` is asked for some outside too.
+pub fn smooth(cell: impl Fn(i32, i32) -> [f32; 3], w: i32, h: i32, x: impl Fn(i32) -> f32, y: impl Fn(i32) -> f32) -> Vec<u32> {
+    const GRAIN: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    let taps = |g: f32| {
+        let t = g - g.floor();
+        (g.floor() as i32 - 1, [(1.0 - t).powi(3), 3.0 * t.powi(3) - 6.0 * t * t + 4.0, -3.0 * t.powi(3) + 3.0 * t * t + 3.0 * t + 1.0, t.powi(3)].map(|v| v / 6.0))
+    };
+    let across: Vec<_> = (0..w).map(|v| taps(x(v))).collect();
+    let (first, last) = (taps(y(0)).0, taps(y(h - 1)).0 + 3);
+    let line = |row: i32| -> Vec<[f32; 3]> {
+        let mix = |&(from, weights): &(i32, [f32; 4])| {
+            let c: [[f32; 3]; 4] = std::array::from_fn(|i| cell(from + i as i32, row));
+            std::array::from_fn(|k| (0..4).map(|i| c[i][k] * weights[i]).sum())
+        };
+        across.iter().map(mix).collect()
+    };
+    let rows: Vec<_> = (first..=last).map(line).collect();
+    let mut out = Vec::with_capacity((w * h) as usize);
+    for v in 0..h {
+        let (from, weights) = taps(y(v));
+        let near: [&Vec<[f32; 3]>; 4] = std::array::from_fn(|i| &rows[(from - first) as usize + i]);
+        for x in 0..w as usize {
+            let grain = (GRAIN[(v as usize & 3) * 4 + (x & 3)] as f32 + 0.5) / 16.0;
+            out.push(pack(std::array::from_fn(|k| (0..4).map(|i| near[i][x][k] * weights[i]).sum::<f32>() + grain)));
+        }
+    }
+    out
+}
+
 /// The panel's colours. They come from the album cover: a blurred, darkened copy of it is
-/// the background, and its strongest colour marks what's active.
+/// the background (unless that's glass), and its strongest colour marks what's active.
 pub struct Look {
     pub back: Vec<u32>,
     pub accent: u32,
@@ -224,25 +281,8 @@ impl Look {
             }
         }
 
-        // Smooth between the cells (a cubic B-spline, first across, then down), with a fine
-        // pattern of ±½ so that dark areas don't show bands.
-        let taps = |v: i32, size: i32, n: usize| {
-            let g = (v as f32 + 0.5) / size as f32 * n as f32 - 0.5;
-            let t = g - g.floor();
-            let weights = [(1.0 - t).powi(3), 3.0 * t.powi(3) - 6.0 * t * t + 4.0, -3.0 * t.powi(3) + 3.0 * t * t + 3.0 * t + 1.0, t.powi(3)];
-            std::array::from_fn::<_, 4, _>(|k| ((g.floor() as i32 + k as i32 - 1).clamp(0, n as i32 - 1) as usize, weights[k] / 6.0))
-        };
-        let across: Vec<_> = (0..w).map(|x| taps(x, w, ACROSS)).collect();
-        let rows: Vec<Vec<[f32; 3]>> = cells.iter().map(|row| across.iter().map(|t| std::array::from_fn(|k| t.iter().map(|&(i, a)| row[i][k] * a).sum())).collect()).collect();
-        let mut back = Vec::with_capacity((w * h) as usize);
-        for y in 0..h {
-            let t = taps(y, h, DOWN);
-            for x in 0..w as usize {
-                const GRAIN: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-                let grain = (GRAIN[(y as usize & 3) * 4 + (x & 3)] as f32 + 0.5) / 16.0;
-                back.push(pack(std::array::from_fn(|k| t.iter().map(|&(j, a)| rows[j][x][k] * a).sum::<f32>() + grain)));
-            }
-        }
+        let at = |v: i32, size: i32, n: usize| (v as f32 + 0.5) / size as f32 * n as f32 - 0.5;
+        let back = smooth(|i, j| cells[j.clamp(0, DOWN as i32 - 1) as usize][i.clamp(0, ACROSS as i32 - 1) as usize], w, h, |x| at(x, w, ACROSS), |y| at(y, h, DOWN));
 
         let behind = |y: f32| back[((h as f32 * y) as i32 * w + w / 2) as usize];
         Look { accent: cover.map_or(EMBER, accent), field: mix(behind(0.07), WHITE, 0.1), card: mix(mix(behind(0.5), 0x15151b, 0.3), WHITE, 0.12), dim: mix(behind(0.5), WHITE, 0.74), edge: mix(behind(0.5), WHITE, 0.2), back }
@@ -511,7 +551,7 @@ impl Drop for Canvas {
 }
 
 /// How far a pixel is outside a rounded rectangle (negative inside).
-fn rounded(r: Rc, radius: f32) -> impl Fn(i32, i32) -> f32 {
+pub fn rounded(r: Rc, radius: f32) -> impl Fn(i32, i32) -> f32 {
     let (hw, hh) = (r.w as f32 / 2.0, r.h as f32 / 2.0);
     let radius = radius.min(hw).min(hh);
     move |x, y| {
@@ -569,15 +609,6 @@ mod tests {
 
     fn plain(color: u32) -> Picture {
         Picture { size: 40, pixels: vec![color; 1600] }
-    }
-
-    /// WCAG contrast between two colours.
-    fn contrast(a: u32, b: u32) -> f32 {
-        let light = |c: u32| {
-            let [r, g, b] = rgb(c).map(|v| if v / 255.0 <= 0.04 { v / 255.0 / 12.92 } else { ((v / 255.0 + 0.055) / 1.055).powf(2.4) });
-            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
-        };
-        light(a).max(light(b)) / light(a).min(light(b))
     }
 
     #[test]

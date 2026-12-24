@@ -35,11 +35,16 @@ that's too much, choose the little notch, which is only a thin line, or none at 
 | Drag an empty part of the player | Move it along the edge, or to another edge or screen |
 | Scroll over the player | Change the volume |
 | Press Space (after clicking a result) | Play or pause |
-| Click ⋯ at the top | Keep it open, start with Windows, turn Ctrl+Alt+M off, choose the edge, the notch and its size, or quit |
+| Click ⋯ at the top | Keep it open, start with Windows, turn Ctrl+Alt+M or the glass off, choose the edge, the notch and its size, or quit |
 
 It stays out while you type. Opened with the icon or the keys, it waits a few seconds for
 your mouse. If you come back within ten seconds, you're still on the same page. It hides itself, notch and all,
-while something is full screen. The colours come from the album cover.
+while something is full screen.
+
+The player looks like frosted glass: it takes on the colours of whatever is behind it, on every
+page, and follows along when that changes or when you move it. To do that it copies that
+part of the screen every now and then. The copy stays in memory and is never saved or sent.
+For colours from the album cover instead, click ⋯ and turn Glass off.
 
 Windows 11 keeps new icons behind the ^ beside the clock. To see SideTune's all the time,
 drag it from there to the taskbar.
@@ -95,6 +100,7 @@ seeking against the real service.
   `src/app/edge.rs` tells the notch what to show, and `src/app/tray.rs` is
   the icon beside the clock.
 - `src/notch.rs` draws the notch and moves it. `src/meter.rs` listens to the song for its bars.
+- `src/glass.rs` copies what's behind the player and turns it into glass.
 - `src/draw.rs` draws it all with plain Windows calls, and picks the colours from the cover.
 
 The approach (which requests to make, and playing them through rodio) comes from

@@ -30,6 +30,7 @@ use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, GUID, PCWSTR, w};
 
+use crate::glass::{self, Glass};
 use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, WHITE, colorref, wide};
 use crate::library::{self, Library, Playlist};
 use crate::media::{self, Media};
@@ -63,11 +64,11 @@ const HEAD: i32 = 36;
 const HEADING: i32 = 30;
 /// The song playing, at the bottom while something else fills the panel.
 const MINI: i32 = 56;
-const OPTION: i32 = 42;
+const OPTION: i32 = 37;
 /// The options' lines with something to choose: the edge, and the notch's style and size.
-const POSITION: usize = 3;
-const STYLE: usize = 4;
-const SIZE: usize = 5;
+const POSITION: usize = 4;
+const STYLE: usize = 5;
+const SIZE: usize = 6;
 const MENU: i32 = 210;
 const ITEM: i32 = 34;
 
@@ -92,6 +93,7 @@ const TOAST: usize = 6;
 const DANCE: usize = 7;
 const TELL: usize = 8;
 const FRAME: usize = 9;
+const GLASS: usize = 10;
 
 /// The number of the search shortcut.
 const SHORTCUT: i32 = 1;
@@ -108,6 +110,11 @@ const TYPING: Duration = Duration::from_millis(1000);
 /// How long the panel waits for the mouse after it was opened without it, or was last used with
 /// the keyboard.
 const WELCOME: u64 = 8000;
+/// How often the glass looks what's behind it, in ms: while that changes, after it has, and
+/// after nothing has happened for a while.
+const GLASS_LIVELY: u32 = 60;
+const GLASS_CALM: u32 = 250;
+const GLASS_IDLE: u32 = 1000;
 /// For moving the open panel to its place.
 const SLIDE: Duration = Duration::from_millis(230);
 
@@ -135,6 +142,8 @@ enum Event {
     Art(Box<Cover>, Look),
     Ended(u64),
     AudioLost,
+    /// The glass has looked at what's behind it, and whether that's changing.
+    Glass(bool),
     /// A media key.
     Key(media::Key),
     /// The library couldn't be written.
@@ -446,6 +455,13 @@ struct App {
     fonts: Fonts,
     dpi: i32,
     look: Look,
+    /// The cover's accent. The glass may need it lighter.
+    accent: u32,
+    glass: Option<Glass>,
+    /// The brightest colour of the glass on the panel. None while the cover is behind it.
+    shine: Option<u32>,
+    /// How long until the glass looks again.
+    glass_wait: u32,
 
     edge: Edge,
     /// Where the panel was put along the sides and along the top. It only moves from there to
@@ -940,7 +956,7 @@ impl App {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
         let controls = [Toast, Clear, Field, Library, More, Back, PlayAll, MixAll, About, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
-        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain((0..7).map(Choice)).find(|&h| self.place(h).has(x, y)) {
+        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain((0..8).map(Choice)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
         if !self.list_area().has(x, y) {
@@ -1050,6 +1066,7 @@ impl App {
     fn slide(&mut self) {
         self.glide = Some(Glide { from: self.xy, began: Instant::now() });
         self.step();
+        self.look_behind(glass::Why::Follow);
     }
 
     fn reveal(&mut self) {
@@ -1061,6 +1078,12 @@ impl App {
             self.open = true;
             self.xy = self.spots().home;
             unsafe { _ = SetWindowPos(self.hwnd, None, self.xy.0, self.xy.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
+            // (If it only turns back, it has its glass still.)
+            if self.notch.panel.is_none() {
+                self.look_first();
+            }
+            self.glass_wait = 0;
+            self.look_later(GLASS_CALM);
             self.grow();
             if let Some(t) = &self.toast {
                 unsafe { SetTimer(Some(self.hwnd), TOAST, t.ms, None) };
@@ -1095,6 +1118,7 @@ impl App {
 
     fn conceal(&mut self) {
         self.open = false;
+        unsafe { _ = KillTimer(Some(self.hwnd), GLASS) };
         self.guard();
         self.hover = Hit::Nothing;
         // A hidden window shouldn't keep the keyboard: Space would still stop the music.
@@ -1227,6 +1251,8 @@ impl App {
             self.peeking = true;
             let rest = if self.edge == Edge::Top { DWELL_TOP } else { DWELL };
             unsafe { SetTimer(Some(self.hwnd), PEEK, rest, None) };
+            // So that it's there when the panel comes.
+            self.look_behind(glass::Why::Fresh);
         }
     }
 
@@ -1255,18 +1281,112 @@ impl App {
         unsafe { _ = InvalidateRect(Some(self.hwnd), None, false) };
     }
 
-    fn set_look(&mut self, look: Look) {
+    /// Tells Windows about the colours it draws with itself.
+    fn dress(&self, look: &Look) {
         unsafe {
-            let brush = CreateSolidBrush(colorref(look.field));
-            _ = DeleteObject(FIELD.replace((look.field, brush)).1.into());
+            if FIELD.get().0 != look.field || FIELD.get().1.is_invalid() {
+                let brush = CreateSolidBrush(colorref(look.field));
+                _ = DeleteObject(FIELD.replace((look.field, brush)).1.into());
+                _ = InvalidateRect(Some(self.edit), None, true);
+            }
             let edge = colorref(look.edge);
             _ = DwmSetWindowAttribute(self.hwnd, DWMWA_BORDER_COLOR, (&raw const edge).cast(), 4);
-            _ = InvalidateRect(Some(self.edit), None, true);
         }
+    }
+
+    fn set_look(&mut self, look: Look) {
+        self.dress(&look);
+        self.accent = look.accent;
+        self.shine = None;
         self.look = look;
         self.make_blank();
         self.redraw();
         self.nudge();
+    }
+
+    // ---- glass ----
+
+    /// Turns the glass on or off.
+    fn set_glass(&mut self, on: bool) {
+        self.glass = on.then(|| {
+            let hwnd = self.hwnd.0 as isize;
+            Glass::new([self.hwnd, self.tab], move |lively| post(hwnd, Event::Glass(lively)))
+        });
+        if !on {
+            self.set_look(Look::new(self.art.as_deref().map(|a| &a.big), self.px(WIDTH), self.px(HEIGHT)));
+        } else if self.open {
+            self.look_behind(glass::Why::Fresh);
+        }
+    }
+
+    /// Asks what's behind the panel, or behind the place where it's about to open.
+    fn look_behind(&mut self, why: glass::Why) {
+        unsafe { _ = KillTimer(Some(self.hwnd), GLASS) };
+        if self.glass.is_none() || self.hidden || !self.awake {
+            return self.look_later(GLASS_IDLE);
+        }
+        let s = self.spots();
+        let (x, y) = if self.open { self.xy } else { s.home };
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        unsafe { _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: x + s.size.0 / 2, y: y + s.size.1 / 2 }, MONITOR_DEFAULTTONEAREST), &mut info) };
+        let m = info.rcMonitor;
+        let scale = self.dpi as f32 / 96.0;
+        if let Some(g) = &mut self.glass {
+            g.ask(why, Rc { x, y, w: s.size.0, h: s.size.1 }, Rc { x: m.left, y: m.top, w: m.right - m.left, h: m.bottom - m.top }, scale);
+        }
+    }
+
+    fn look_later(&mut self, ms: u32) {
+        if self.glass.is_some() && self.open {
+            unsafe { SetTimer(Some(self.hwnd), GLASS, ms, None) };
+        }
+    }
+
+    /// Before the panel opens: gets its glass, if that didn't happen while the mouse was resting
+    /// on the notch.
+    fn look_first(&mut self) {
+        if self.glass.is_none() {
+            return;
+        }
+        let wait = |a: &App| a.glass.as_ref().map(|g| g.wait(Duration::from_millis(150)));
+        wait(self);
+        if !self.glaze() {
+            self.look_behind(glass::Why::Fresh);
+            wait(self);
+            self.glaze();
+        }
+    }
+
+    /// Puts on the newest glass. False if there's none for this place.
+    fn glaze(&mut self) -> bool {
+        let Some(mut s) = self.glass.as_ref().and_then(Glass::take) else { return false };
+        let fits = s.look.back.len() == (self.px(WIDTH) * self.px(HEIGHT)) as usize;
+        if !fits || !self.panel_on && ((s.spot.x, s.spot.y) != self.xy || s.at.elapsed() > Duration::from_millis(500)) {
+            return false;
+        }
+        s.look.accent = draw::over(self.accent, s.bright);
+        self.shine = Some(s.bright);
+        self.dress(&s.look);
+        let accent = std::mem::replace(&mut self.look, s.look).accent;
+        if accent != self.look.accent {
+            self.make_blank();
+        }
+        self.redraw();
+        true
+    }
+
+    /// An answer from the glass.
+    fn glazed(&mut self, lively: bool) {
+        // (Before the panel opens, `look_first` takes it.)
+        if self.glass.is_none() || !self.open {
+            return;
+        }
+        self.glaze();
+        if self.moving || self.glide.is_some() {
+            return self.look_behind(glass::Why::Follow);
+        }
+        self.glass_wait = if lively { GLASS_LIVELY } else { (self.glass_wait + 50).clamp(GLASS_CALM, GLASS_IDLE) };
+        self.look_later(self.glass_wait);
     }
 
     // ---- searching ----
@@ -1929,10 +2049,20 @@ impl App {
             // The second check: the panel's size may have changed since it was asked for.
             Event::Art(art, look) if self.song().is_some_and(|s| s.thumb == art.url) && art.big.size == self.px(ART) => {
                 self.art = Some(art);
-                self.set_look(look);
+                if let Some(bright) = self.shine {
+                    // Only the accent comes from the cover.
+                    self.accent = look.accent;
+                    self.look.accent = draw::over(look.accent, bright);
+                    self.make_blank();
+                    self.redraw();
+                    self.nudge();
+                } else {
+                    self.set_look(look);
+                }
             }
             Event::Ended(no) if no == self.play_no => self.ended(),
             Event::AudioLost => self.audio_lost(),
+            Event::Glass(lively) => self.glazed(lively),
             Event::Key(media::Key::Next) => self.go(1, false),
             Event::Key(media::Key::Previous) => self.go(-1, false),
             Event::Key(key) if self.paused == (key == media::Key::Play) => self.toggle(),
@@ -2257,6 +2387,11 @@ impl App {
                 self.save();
                 self.redraw();
             }
+            3 => {
+                self.set_glass(self.glass.is_none());
+                self.save();
+                self.redraw();
+            }
             _ => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
         }
     }
@@ -2440,7 +2575,7 @@ impl App {
         };
         let style = Style::NAMES[self.style as usize];
         if let Some(p) = settings_path() {
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nshortcut={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.wants_shortcut, self.pinned, self.volume);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={}\nshortcut={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.glass.is_some(), self.wants_shortcut, self.pinned, self.volume);
             _ = std::fs::write(p, s);
         }
     }
@@ -2645,6 +2780,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 TOAST => a.hush(),
                 DANCE => a.dance(),
                 TELL => a.told(),
+                GLASS => a.look_behind(glass::Why::Watch),
                 FRAME if a.busy() => a.step(),
                 FRAME => {}
                 _ => a.rest(),
@@ -2708,6 +2844,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 if a.notch.panel.is_some() {
                     a.arrive();
                 }
+                a.look_behind(glass::Why::Follow);
             }),
             WM_MOVE => with(|a| {
                 if a.moving {
@@ -2741,12 +2878,18 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     a.xy = (r.left, r.top);
                 }
                 a.fit();
+                if a.open {
+                    a.look_behind(glass::Why::Fresh);
+                }
                 a.roll(a.scroll_to * a.dpi as f32 / old as f32, true);
             }),
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => with(|a| a.fit()),
             // The display went on or off. (That's the only news asked for.)
             WM_POWERBROADCAST if wp.0 as u32 == PBT_POWERSETTINGCHANGE => with(|a| {
                 a.awake = (lp.0 as *const POWERBROADCAST_SETTING).as_ref().is_none_or(|s| s.Data[0] != 0);
+                if a.open && a.awake {
+                    a.look_behind(glass::Why::Watch);
+                }
                 a.nudge();
             }),
             // Windows shuts down. It doesn't wait for the rest.
@@ -2858,6 +3001,10 @@ pub fn run() -> Result<()> {
             fonts,
             dpi,
             look: Look::new(None, 1, 1),
+            accent: 0,
+            glass: None,
+            shine: None,
+            glass_wait: 0,
             edge: saved_edge(&saved),
             top: 0,
             left: 0,
@@ -2949,6 +3096,9 @@ pub fn run() -> Result<()> {
         app.left = setting(&saved, "left").unwrap_or(left);
         app.set_look(Look::new(None, app.px(WIDTH), app.px(HEIGHT)));
         app.fit();
+        if setting(&saved, "glass").unwrap_or(true) {
+            app.set_glass(true);
+        }
         app.resume(session::open());
         if app.song().is_none() && !app.library.is_empty() {
             app.visit(Page::Library);

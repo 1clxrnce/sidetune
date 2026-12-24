@@ -582,6 +582,7 @@ impl App {
             ("\u{e718}", "Keep open", Some(self.pinned)),
             ("\u{e770}", "Start with Windows", Some(self.autostart)),
             ("\u{e765}", "Search with Ctrl+Alt+M", Some(self.shortcut)),
+            ("\u{eb42}", "Glass", Some(self.glass.is_some())),
             ("\u{e7c2}", "Position", None),
             ("\u{e7f4}", "Notch", None),
             ("\u{e740}", "Notch size", None),
