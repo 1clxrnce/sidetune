@@ -35,6 +35,10 @@ pub enum Edge {
     Right,
 }
 
+impl Edge {
+    pub const ALL: [Edge; 3] = [Edge::Left, Edge::Top, Edge::Right];
+}
+
 /// A rectangle in pixels.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Rc {

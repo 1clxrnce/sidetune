@@ -6,7 +6,7 @@ playlists. No browser inside, no account, no API key.
 
 At rest it's only a small notch at the left, the top or the right of the screen. Point at
 the notch and it grows into the player; move away and it shrinks again. The music keeps
-playing.
+playing. There's also an icon beside the clock.
 
 While a song plays, the notch shows its cover, how much of it has played, and bars that move
 with the music. When the next song begins, the notch tells you its name for a moment.
@@ -17,6 +17,8 @@ with the music. When the next song begins, the notch tells you its name for a mo
 | --- | --- |
 | Point at the notch (or click it) | Bring the player out |
 | Move the mouse away, or press Esc | Send it back; music goes on |
+| Click the icon beside the clock | Bring the player out, or send it back |
+| Right-click that icon | Pause, skip, choose the notch's size, or quit |
 | Type and press Enter | Search songs |
 | Click a result, or ↓ ↑ then Enter | Play it |
 | Right-click a song, or click its ⋯ | Play it next, add it to the queue or a playlist, or like it |
@@ -27,13 +29,17 @@ with the music. When the next song begins, the notch tells you its name for a mo
 | Drag an empty part of the player | Move it along the edge, or to another edge or screen |
 | Scroll over the player | Change the volume |
 | Press Space (after clicking a result) | Play or pause |
-| Click ⋯ at the top | Keep it open, start with Windows, choose the edge, or quit |
+| Click ⋯ at the top | Keep it open, start with Windows, choose the edge and the notch's size, or quit |
 
 It stays out while you type, and for a few seconds after. It hides itself, notch and all,
 while something is full screen. The colours come from the album cover.
 
+Windows 11 keeps new icons behind the ^ beside the clock. To see SideTune's all the time,
+drag it from there to the taskbar.
+
 At the top, the notch lies over the title bars of other windows. If it's in the way there,
-drag the player along the edge, and the notch goes with it.
+drag the player along the edge, and the notch goes with it. Or make it smaller: click ⋯ and
+choose S.
 
 ## The queue
 
@@ -53,7 +59,7 @@ another PC, copy that file to the same place there. If you delete it, they're go
 `library.bak`, in the same folder, is a copy from the last time the app started. It's used
 if the file is ever damaged.
 
-The player's position and volume are in `SideTune.ini`, next to the app.
+The player's position, the notch's size and the volume are in `SideTune.ini`, next to the app.
 
 ## Building it
 
@@ -74,7 +80,8 @@ seeking against the real service.
 - `src/queue.rs` decides what plays next.
 - `src/library.rs` keeps the liked songs and playlists.
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
-  what it looks like, and `src/app/edge.rs` tells the notch what to show.
+  what it looks like, `src/app/edge.rs` tells the notch what to show, and `src/app/tray.rs` is
+  the icon beside the clock.
 - `src/notch.rs` draws the notch and moves it. `src/meter.rs` listens to the song for its bars.
 - `src/draw.rs` draws it all with plain Windows calls, and picks the colours from the cover.
 

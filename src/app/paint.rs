@@ -497,17 +497,16 @@ impl App {
         c.round(Rc { w: (line.w as f32 * self.progress()) as i32, ..line }, 1.0, self.look.accent, 1.0);
     }
 
-    /// The edges of the screen to choose from.
-    fn paint_edges(&self, c: &mut Canvas) {
-        let (first, last) = (self.place(Hit::Dock(Edge::Left)), self.place(Hit::Dock(Edge::Right)));
+    /// Three buttons to choose from: what each says, and if it's the one.
+    fn paint_three(&self, c: &mut Canvas, buttons: [(Hit, &str, bool); 3]) {
+        let [first, _, last] = buttons.map(|b| self.place(b.0));
         let round = first.h as f32 / 2.0;
         c.round(Rc { w: last.x + last.w - first.x, ..first }, round, WHITE, 0.1);
-        for (edge, label) in [(Edge::Left, "Left"), (Edge::Top, "Top"), (Edge::Right, "Right")] {
-            let r = self.place(Hit::Dock(edge));
-            let on = self.edge == edge;
+        for (hit, label, on) in buttons {
+            let r = self.place(hit);
             if on {
                 c.round(r, round, self.look.accent, 1.0);
-            } else if self.hover == Hit::Dock(edge) {
+            } else if self.hover == hit {
                 c.round(r, round, WHITE, 0.12);
             }
             c.text(label, r, self.fonts.small, if on { INK } else { TEXT }, Align::Center);
@@ -515,11 +514,13 @@ impl App {
     }
 
     fn paint_options(&self, c: &mut Canvas) {
-        self.paint_edges(c);
+        self.paint_three(c, [(Edge::Left, "Left"), (Edge::Top, "Top"), (Edge::Right, "Right")].map(|(e, s)| (Hit::Dock(e), s, self.edge == e)));
+        self.paint_three(c, [(0, "S"), (1, "M"), (2, "L")].map(|(i, s)| (Hit::Size(i), s, self.size == notch::SIZES[i])));
         let rows = [
             ("\u{e718}", "Keep open", Some(self.pinned)),
             ("\u{e770}", "Start with Windows", Some(self.autostart)),
             ("\u{e7c2}", "Position", None),
+            ("\u{e740}", "Notch size", None),
             ("\u{e7e8}", "Quit SideTune", None),
         ];
         for (i, (icon, label, on)) in rows.into_iter().enumerate() {

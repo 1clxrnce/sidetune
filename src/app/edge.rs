@@ -12,8 +12,9 @@ const BEAT: u32 = 30;
 const CORNER: i32 = 8;
 
 impl App {
-    fn scale(&self) -> f32 {
-        self.dpi as f32 / 96.0
+    /// How large everything about the notch is.
+    pub(super) fn scale(&self) -> f32 {
+        self.dpi as f32 / 96.0 * self.size
     }
 
     fn shown(&self) -> Shown {
@@ -27,7 +28,20 @@ impl App {
 
     /// Where everything about the notch belongs right now.
     pub(super) fn pose(&mut self) -> Pose {
-        if self.open { self.panel_pose() } else { notch::pose(self.edge, self.scale(), self.shown(), self.hovering) }
+        if self.open { self.panel_pose() } else { self.pose_of(self.shown(), self.hovering) }
+    }
+
+    /// The notch at rest. Near a corner of the screen, what's too long for it goes to the other
+    /// side.
+    fn pose_of(&mut self, shown: Shown, swell: bool) -> Pose {
+        let pose = notch::pose(self.edge, self.scale(), shown, swell);
+        if self.edge != Edge::Top {
+            return pose;
+        }
+        let (screen, x) = (self.work(), self.spots().middle.0);
+        let [left, _, right, _] = pose.body;
+        let past = ((screen.left - x) as f32 - left + pose.ear).max(0.0) - (right + pose.ear - (screen.right - x) as f32).max(0.0);
+        pose.moved(past)
     }
 
     /// The notch as the panel. The cover flies between them if the panel shows it too.
@@ -54,7 +68,7 @@ impl App {
     /// mouse that was already there, nor on the shadow it has on its way to the panel.
     pub(super) fn notch_zone(&mut self) -> Rc {
         let shown = if let Shown::Name(_) = self.shown() { Shown::Playing } else { self.shown() };
-        let pose = if self.lingers() { self.notch.at } else { notch::pose(self.edge, self.scale(), shown, true) };
+        let pose = if self.lingers() { self.notch.at } else { self.pose_of(shown, true) };
         let [l, t, r, b] = pose.body.map(|v| v as i32);
         let (l, t, r, b) = match self.edge {
             Edge::Top => (l, 0, r, b),
@@ -124,7 +138,7 @@ impl App {
         let mut c = Canvas::on_screen(s.size.0, s.size.1).ok()?;
         self.paint_on(&mut c, flies);
         self.paint_typed(&c);
-        Some(Shot { at: (self.xy.0 - s.middle.0, self.xy.1 - s.middle.1), w: s.size.0, h: s.size.1, pixels: c.pixels().to_vec(), rim: self.look.edge, shadow: shadows(), flies })
+        Some(Shot { at: (self.xy.0 - s.middle.0, self.xy.1 - s.middle.1), w: s.size.0, h: s.size.1, pixels: c.pixels().to_vec(), rim: self.look.edge, shadow: shadows().then(|| self.dpi as f32 / 96.0), flies })
     }
 
     /// The notch's next frame.
@@ -220,24 +234,25 @@ impl App {
     /// The song's name and who it's by: beside each other at the top, where it's flat, and
     /// below each other at the sides.
     fn name_label(&self) -> Option<Label> {
-        let (song, f) = (self.song()?, &self.fonts);
-        let (room, h) = notch::name_room(self.edge, self.scale());
+        let (song, f, scale) = (self.song()?, &self.notch_fonts, self.scale());
+        let px = |v: f32| (v * scale).round() as i32;
+        let (room, h) = notch::name_room(self.edge, scale);
         let mut c = Canvas::on_screen(room, h).ok()?;
         // (One more, or the last letter may count as too much.)
         let long = |text: &str, font| if text.is_empty() { 0 } else { c.width(text, font) + 1 };
         let (flat, artist) = (self.edge == Edge::Top, long(&song.artist, f.small));
-        let gap = if flat && artist > 0 { self.px(8) } else { 0 };
+        let gap = if flat && artist > 0 { px(8.0) } else { 0 };
         let fits = long(&song.title, f.bold) <= room - gap - if flat { artist } else { 0 };
         let text = if fits { &song.title } else { short(&song.title) };
         let title = long(text, f.bold);
         let w = if flat {
-            let title = title.min(room - gap - artist.min(self.px(56)));
+            let title = title.min(room - gap - artist.min(px(56.0)));
             let artist = artist.min(room - gap - title);
             c.text(text, Rc { x: 0, y: 0, w: title, h }, f.bold, TEXT, Align::Left);
             c.text(&song.artist, Rc { x: title + gap, y: 0, w: artist, h }, f.small, FAINT, Align::Left);
             title + gap + artist
         } else {
-            let (w, line) = (title.max(artist).min(room), self.px(19));
+            let (w, line) = (title.max(artist).min(room), px(19.0));
             c.text(text, Rc { x: 0, y: 0, w, h: line }, f.bold, TEXT, Align::Left);
             c.text(&song.artist, Rc { x: 0, y: line, w, h: h - line }, f.small, FAINT, Align::Left);
             w
@@ -246,13 +261,30 @@ impl App {
         Some(Label { w, h, pixels })
     }
 
+    // ---- its size ----
+
+    /// Makes the notch larger or smaller.
+    pub(super) fn resize(&mut self, size: f32) {
+        self.size = size;
+        self.notch_fonts = Fonts::new(self.scale());
+        self.make_blank();
+        let [rest, card] = notch::cover_sizes(self.scale());
+        if let Some(a) = &mut self.art {
+            (a.notch[0], a.notch[1]) = (a.big.small(rest), a.big.small(card));
+        }
+        // (A name on it has the old size.)
+        self.told();
+        self.save();
+        self.redraw();
+    }
+
     /// What stands for a cover until there is one.
     pub(super) fn make_blank(&mut self) {
         let size = notch::cover_sizes(self.scale())[1];
         if let Ok(mut c) = Canvas::on_screen(size, size) {
             let all = Rc { x: 0, y: 0, w: size, h: size };
             c.round(all, 0.0, 0x2a2a31, 1.0);
-            c.text("\u{ec4f}", all, self.fonts.icon, self.look.accent, Align::Center);
+            c.text("\u{ec4f}", all, self.notch_fonts.icon, self.look.accent, Align::Center);
             self.blank = Picture { size, pixels: c.pixels().to_vec() };
         }
     }

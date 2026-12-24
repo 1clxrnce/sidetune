@@ -40,6 +40,9 @@ use crate::yt::{self, Song};
 
 mod edge;
 mod paint;
+mod tray;
+
+use tray::Tray;
 
 // Sizes, in pixels at 100% display scaling.
 const WIDTH: i32 = 300;
@@ -57,8 +60,9 @@ const HEADING: i32 = 30;
 /// The song playing, at the bottom while something else fills the panel.
 const MINI: i32 = 56;
 const OPTION: i32 = 44;
-/// The options' line with the edges to choose from.
+/// The options' lines with an edge and a size to choose.
 const POSITION: usize = 2;
+const SIZE: usize = 3;
 const MENU: i32 = 210;
 const ITEM: i32 = 34;
 
@@ -71,6 +75,8 @@ const EVENT: u32 = WM_APP + 1;
 const SHOW: u32 = WM_APP + 2;
 /// Sent by the search box: `wparam` is the key.
 const KEY: u32 = WM_APP + 3;
+/// Sent by the icon beside the clock.
+const TRAY: u32 = WM_APP + 4;
 
 const TICK: usize = 1;
 const FULLSCREEN: usize = 2;
@@ -80,6 +86,7 @@ const PEEK: usize = 5;
 const TOAST: usize = 6;
 const DANCE: usize = 7;
 const TELL: usize = 8;
+const FRAME: usize = 9;
 
 /// How long the mouse rests on the notch before the panel comes out, so that passing by (or
 /// using the scroll bar beneath) doesn't open it.
@@ -162,6 +169,8 @@ enum Hit {
     Empty(usize),
     Choice(usize),
     Dock(Edge),
+    /// How large the notch is.
+    Size(usize),
     /// A line of the menu, and everything outside the menu.
     Item(usize),
     Shade,
@@ -402,6 +411,10 @@ struct App {
     top: i32,
     left: i32,
     monitor: HMONITOR,
+    /// How large the notch is, and the fonts for that.
+    size: f32,
+    notch_fonts: Fonts,
+    tray: Tray,
 
     /// Stays open without the mouse on it.
     pinned: bool,
@@ -512,6 +525,8 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     /// The search box's colour. On its own, because Windows asks for it at any time.
     static FIELD: Cell<(u32, HBRUSH)> = const { Cell::new((0, HBRUSH(std::ptr::null_mut()))) };
+    /// Windows' message that says the taskbar is new.
+    static NEW_TASKBAR: Cell<u32> = const { Cell::new(0) };
     /// What an empty search box says.
     static HINT: Cell<&'static str> = const { Cell::new(SEARCH_HINT) };
 }
@@ -830,16 +845,9 @@ impl App {
                 self.rc(16, bottom - h, WIDTH - 32, h)
             }
             Hit::Item(i) => self.menu.as_ref().map_or(Rc::default(), |m| Rc { x: m.spot.x, y: m.spot.y + self.px(6) + i as i32 * self.px(ITEM), w: m.spot.w, h: self.px(ITEM) }),
-            Hit::Choice(i) if self.page == Page::Options && i != POSITION => self.option(i),
-            Hit::Dock(edge) if self.page == Page::Options => {
-                let (r, w, h) = (self.option(POSITION), self.px(46), self.px(28));
-                let from_end = match edge {
-                    Edge::Left => 3,
-                    Edge::Top => 2,
-                    Edge::Right => 1,
-                };
-                Rc { x: r.x + r.w - self.px(10) - from_end * w, y: r.y + (r.h - h) / 2, w, h }
-            }
+            Hit::Choice(i) if self.page == Page::Options && ![POSITION, SIZE].contains(&i) => self.option(i),
+            Hit::Dock(edge) if self.page == Page::Options => self.one_of_three(POSITION, edge as i32),
+            Hit::Size(i) if self.page == Page::Options => self.one_of_three(SIZE, i as i32),
             _ => Rc::default(),
         }
     }
@@ -849,13 +857,19 @@ impl App {
         self.rc(8, LIST + 4 + i as i32 * OPTION, WIDTH - 16, OPTION)
     }
 
+    /// The first, second or third button at the end of it.
+    fn one_of_three(&self, i: usize, n: i32) -> Rc {
+        let (r, w, h) = (self.option(i), self.px(46), self.px(28));
+        Rc { x: r.x + r.w - self.px(10) - (3 - n) * w, y: r.y + (r.h - h) / 2, w, h }
+    }
+
     fn hit(&self, x: i32, y: i32) -> Hit {
         use Hit::*;
         if let Some(m) = &self.menu {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
         let controls = [Toast, Clear, Field, Library, More, Back, PlayAll, About, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, Mini];
-        if let Some(h) = controls.into_iter().chain([Edge::Left, Edge::Top, Edge::Right].map(Dock)).chain((0..4).map(Choice)).find(|&h| self.place(h).has(x, y)) {
+        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain([0, 1, 2].map(Size)).chain((0..5).map(Choice)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
         if !self.list_area().has(x, y) {
@@ -1098,7 +1112,7 @@ impl App {
             }
             front == self.hwnd && GetFocus() == self.edit && (self.page == Page::Name || self.typed.is_some_and(|t| t.elapsed() < TYPING))
         };
-        let busy = typing || self.moving || self.drag.is_some() || self.lift.is_some() || self.hidden;
+        let busy = typing || self.moving || self.drag.is_some() || self.lift.is_some() || self.tray.menu || self.hidden;
         if self.watch.leave(zone.has(p.x, p.y), busy, Instant::now()) {
             self.conceal();
         }
@@ -1460,7 +1474,9 @@ impl App {
             b.cancel();
             None
         });
-        unsafe { _ = SetWindowTextW(self.hwnd, PCWSTR(wide(&format!("{} – {}", song.title, song.artist)).as_ptr())) };
+        let name = format!("{} – {}", song.title, song.artist);
+        unsafe { _ = SetWindowTextW(self.hwnd, PCWSTR(wide(&name).as_ptr())) };
+        self.tray.say(self.hwnd, name);
         self.fetch_art();
         self.load(Duration::ZERO);
         self.refill();
@@ -1475,7 +1491,7 @@ impl App {
             return;
         }
         let (hwnd, size, small, w, h) = (self.hwnd.0 as isize, self.px(ART), self.px(THUMB), self.px(WIDTH), self.px(HEIGHT));
-        let [rest, card] = notch::cover_sizes(self.dpi as f32 / 96.0);
+        let [rest, card] = notch::cover_sizes(self.scale());
         spawn_com(move || {
             if let Some(big) = cover(&url, size) {
                 let look = Look::new(Some(&big), w, h);
@@ -1856,6 +1872,7 @@ impl App {
             }
             Hit::Choice(i) => self.choose(i),
             Hit::Dock(edge) => self.dock(edge),
+            Hit::Size(i) => self.resize(notch::SIZES[i]),
             Hit::Bar | Hit::Volume => {
                 self.drag = Some(hit);
                 unsafe { SetCapture(self.hwnd) };
@@ -2202,7 +2219,7 @@ impl App {
             Edge::Right => "right",
         };
         if let Some(p) = settings_path() {
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.pinned, self.volume);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.pinned, self.volume);
             _ = std::fs::write(p, s);
         }
     }
@@ -2360,13 +2377,14 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             KEY => with(|a| a.key(wp.0 as u16, true)),
             WM_KEYDOWN => with(|a| a.key(wp.0 as u16, false)),
             SHOW => {
-                with(|a| {
-                    a.hold(WELCOME);
-                    a.reveal();
-                });
-                focus_search(hwnd);
+                call(hwnd);
                 Some(())
             }
+            TRAY => {
+                tray::used(hwnd, wp, lp);
+                Some(())
+            }
+            n if n == NEW_TASKBAR.get() => with(|a| a.tray.show(hwnd)),
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &mut ps);
@@ -2387,12 +2405,17 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_TIMER => with(|a| match wp.0 {
                 TICK => a.tick(),
-                FULLSCREEN => a.check_fullscreen(),
+                FULLSCREEN => {
+                    a.check_fullscreen();
+                    a.tray.retry(hwnd);
+                }
                 WATCH => a.watch(),
                 PEEK => a.peek(),
                 TOAST => a.hush(),
                 DANCE => a.dance(),
                 TELL => a.told(),
+                FRAME if a.busy() => a.step(),
+                FRAME => {}
                 _ => a.rest(),
             }),
             WM_LBUTTONDOWN => with(|a| a.mouse_down(x, y)),
@@ -2472,6 +2495,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_DPICHANGED => with(|a| {
                 let old = std::mem::replace(&mut a.dpi, (wp.0 & 0xffff) as i32);
                 a.fonts = Fonts::new(a.dpi as f32 / 96.0);
+                a.notch_fonts = Fonts::new(a.scale());
                 SendMessageW(a.edit, WM_SETFONT, Some(WPARAM(a.fonts.text.0 as usize)), Some(LPARAM(1)));
                 a.art = None;
                 a.set_look(Look::new(None, a.px(WIDTH), a.px(HEIGHT)));
@@ -2499,6 +2523,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     a.save();
                     a.library.finish();
                     a.silence();
+                    a.tray.remove(hwnd);
                 });
                 PostQuitMessage(0);
                 Some(())
@@ -2507,6 +2532,15 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         };
         if done.is_some() { LRESULT(0) } else { DefWindowProcW(hwnd, msg, wp, lp) }
     }
+}
+
+/// Brings the panel out without the mouse, ready for typing.
+fn call(hwnd: HWND) {
+    with(|a| {
+        a.hold(WELCOME);
+        a.reveal();
+    });
+    focus_search(hwnd);
 }
 
 /// Puts the keyboard in the search box. Not from inside `with`, so that the messages this
@@ -2539,6 +2573,7 @@ pub fn run() -> Result<()> {
         }
         _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_STANDARD_CLASSES });
+        NEW_TASKBAR.set(RegisterWindowMessageW(w!("TaskbarCreated")));
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let arrow = LoadCursorW(None, IDC_ARROW)?;
         RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(window_proc), hInstance: instance, lpszClassName: CLASS, hCursor: arrow, ..Default::default() });
@@ -2553,6 +2588,7 @@ pub fn run() -> Result<()> {
         _ = SetWindowSubclass(edit, Some(edit_proc), 1, 0);
         let dpi = GetDpiForWindow(hwnd) as i32;
         let fonts = Fonts::new(dpi as f32 / 96.0);
+        let size = setting(&saved, "notch").unwrap_or(notch::SIZES[1]).clamp(0.8, 2.5);
         SendMessageW(edit, WM_SETFONT, Some(WPARAM(fonts.text.0 as usize)), Some(LPARAM(0)));
         SendMessageW(edit, EM_LIMITTEXT, Some(WPARAM(200)), None);
         _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
@@ -2571,6 +2607,9 @@ pub fn run() -> Result<()> {
             top: 0,
             left: 0,
             monitor,
+            size,
+            notch_fonts: Fonts::new(dpi as f32 / 96.0 * size),
+            tray: Tray::new(),
             pinned: setting(&saved, "pinned").unwrap_or(false),
             open: false,
             glide: None,

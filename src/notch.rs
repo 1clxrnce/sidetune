@@ -13,6 +13,9 @@ use crate::meter::BANDS;
 
 const BLACK: u32 = 0x0a0a0d;
 
+/// How large it can be: small, medium and large.
+pub const SIZES: [f32; 3] = [1.0, 1.25, 1.5];
+
 /// What it shows.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Shown {
@@ -67,6 +70,15 @@ impl Pose {
         std::array::from_fn(|_| *n.next().unwrap())
     }
 
+    /// The same, further to the right.
+    pub fn moved(mut self, by: f32) -> Pose {
+        let ([left, _, right, _], [cover, ..], [bars, _], [from, _, to, _], [name, _]) = (&mut self.body, &mut self.cover, &mut self.bars, &mut self.line, &mut self.name);
+        for x in [left, right, cover, bars, from, to, name] {
+            *x += by;
+        }
+        self
+    }
+
     /// The whole of it on the screen, with room for what's around it. `shadow` says how large
     /// that is, if it has one.
     fn space(&self, edge: Edge, shadow: Option<f32>) -> Rc {
@@ -115,12 +127,12 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
     let px = |v: f32| (v * scale).round();
     let (bars, pad, gap) = (bars_wide(scale), px(7.0), px(9.0));
     let [small, large] = cover_sizes(scale).map(|v| v as f32);
-    let (thin, thick) = (px(11.0), small + 2.0 * px(5.0));
+    let (thin, thick) = (px(14.0), small + 2.0 * px(5.0));
     let card = matches!(shown, Shown::Name(_)) && edge != Edge::Top;
     // Half its length along the edge, and how far it comes out.
     let (mut half, mut deep) = match shown {
-        Shown::Idle => (px(36.0), thin),
-        Shown::Still => (px(52.0), thin),
+        Shown::Idle => (px(44.0), thin),
+        Shown::Still => (px(60.0), thin),
         Shown::Playing => (px(76.0), thick),
         Shown::Name(w) if card => (large / 2.0 + px(8.0), px(10.0) + large + px(10.0) + w as f32 + px(14.0) + bars + px(12.0)),
         Shown::Name(w) => (((pad + small + gap + w as f32 + px(12.0) + bars + gap) / 2.0).ceil(), thick),
@@ -146,7 +158,7 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
     let mid = deep / 2.0;
     let (cover, bars_at, line, name) = match shown {
         Shown::Idle | Shown::Still => {
-            let end = if shown == Shown::Idle { px(13.0) } else { half - px(14.0) };
+            let end = if shown == Shown::Idle { px(16.0) } else { half - px(15.0) };
             let cover = square(px(6.0), at(px(12.0) - half, mid), px(2.0));
             (cover, at(half - px(12.0), mid), [at(-end, mid), at(end, mid)], [cover[0], ((deep - height) / 2.0).round()])
         }
@@ -167,7 +179,7 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
         }
     };
     let (round, ear) = match shown {
-        Shown::Idle | Shown::Still => (px(7.0), px(5.0)),
+        Shown::Idle | Shown::Still => (px(8.0), px(6.0)),
         _ if card => (px(15.0), px(8.0)),
         _ => (px(13.0), px(7.0)),
     };
@@ -218,8 +230,8 @@ pub struct Shot {
     pub pixels: Vec<u32>,
     /// Its border.
     pub rim: u32,
-    /// Windows gives it a shadow. (That can be turned off.)
-    pub shadow: bool,
+    /// The display scaling, if Windows gives it a shadow. (That can be turned off.)
+    pub shadow: Option<f32>,
     /// The cover flies between the notch and the panel.
     pub flies: bool,
 }
@@ -363,7 +375,7 @@ impl Notch {
     /// Draws it, and hands it to its window. `middle` is its place on the screen. With `bars`
     /// only the sound bars have changed.
     pub fn draw(&mut self, middle: (i32, i32), scene: &Scene, bars: bool) {
-        let space = self.at.space(scene.edge, self.shadow(scene.scale));
+        let space = self.at.space(scene.edge, self.shadow());
         let only = (bars && space == self.space).then(|| {
             let ([x, y], half) = (self.at.bars, bars_wide(scene.scale) / 2.0 + 1.0);
             let (x, y, size) = ((x - half).floor() as i32 - space.x, (y - half).floor() as i32 - space.y, (2.0 * half).ceil() as i32 + 1);
@@ -382,8 +394,8 @@ impl Notch {
     }
 
     /// How large the shadow is that the panel brings with it.
-    fn shadow(&self, scale: f32) -> Option<f32> {
-        self.panel.as_ref().filter(|p| p.shadow && self.at.see[PANEL] > 0.0).map(|_| scale)
+    fn shadow(&self) -> Option<f32> {
+        self.panel.as_ref().filter(|_| self.at.see[PANEL] > 0.0)?.shadow
     }
 
     fn paint(&self, canvas: &mut Canvas, area: Rc, scene: &Scene) {
@@ -525,7 +537,7 @@ impl Pen<'_> {
     fn body(&mut self, pose: &Pose, edge: Edge, scale: f32, panel: Option<(&Shot, f32)>) {
         let shape = Shape::new(pose, edge);
         let seen = panel.map_or(0.0, |p| p.1);
-        let (reach, drop, shade) = (SHADOW * scale, DROP * scale, if panel.is_some_and(|p| p.0.shadow) { SHADE * seen } else { 0.0 });
+        let (reach, drop, shade) = panel.and_then(|p| p.0.shadow).map_or((1.0, 0.0, 0.0), |s| (SHADOW * s, DROP * s, SHADE * seen));
         // The panel comes up a little as it appears.
         let rise = ((1.0 - seen) * 14.0 * scale) as i32;
         let turn = |x: f32, y: f32| match edge {
@@ -642,8 +654,12 @@ fn lay(p: &mut u32, color: u32, a: f32) {
 mod tests {
     use super::*;
 
-    const EDGES: [Edge; 3] = [Edge::Left, Edge::Top, Edge::Right];
-    const SCALES: [f32; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+    const EDGES: [Edge; 3] = Edge::ALL;
+
+    /// Every size at every display scaling.
+    fn scales() -> Vec<f32> {
+        [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0].into_iter().flat_map(|dpi| SIZES.map(|size| dpi * size)).collect()
+    }
 
     /// Everything it can show, with a short name and the longest.
     fn all(edge: Edge, scale: f32) -> [Shown; 5] {
@@ -665,12 +681,12 @@ mod tests {
         pose.cover = [at(x) + (54.0 * scale).round(), at(y) + (64.0 * scale).round(), art, (14.0 * scale).round()];
         pose.see = [100.0, 0.0, 0.0, 0.0, 100.0];
         let pixels = (0..w * h).map(|i| pack([(i % w % 256) as f32, (i / w % 256) as f32, 90.0])).collect();
-        (pose, Shot { at: (x, y), w, h, pixels, rim: 0x505060, shadow: edge != Edge::Left, flies: true })
+        (pose, Shot { at: (x, y), w, h, pixels, rim: 0x505060, shadow: (edge != Edge::Left).then_some(scale), flies: true })
     }
 
     #[test]
     fn everything_has_its_place() {
-        for (edge, scale) in EDGES.into_iter().flat_map(|e| SCALES.map(|s| (e, s))) {
+        for (edge, scale) in EDGES.into_iter().flat_map(|e| scales().into_iter().map(move |s| (e, s))) {
             for (shown, swell) in all(edge, scale).into_iter().flat_map(|s| [(s, false), (s, true)]) {
                 let p = pose(edge, scale, shown, swell);
                 let ([cx, cy, size, _], [bx, by], [x0, y0, x1, y1], [nx, ny]) = (p.cover, p.bars, p.line, p.name);
@@ -767,7 +783,7 @@ mod tests {
             let scene = Scene { edge, scale, accent: 0xffd040, done: Some(0.4), covers: vec![&cover] };
             let mut n = Notch::new(HWND::default());
             let picture = |n: &mut Notch| {
-                n.space = n.at.space(edge, n.shadow(scale));
+                n.space = n.at.space(edge, n.shadow());
                 let mut c = Canvas::on_screen(n.space.w, n.space.h).unwrap();
                 n.paint(&mut c, Rc { x: 0, y: 0, ..n.space }, &scene);
                 (n.space, c.pixels().to_vec())
