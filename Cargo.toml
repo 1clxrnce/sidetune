@@ -1,0 +1,28 @@
+[package]
+name = "sidetune"
+version = "0.2.0"
+edition = "2024"
+description = "A tiny music panel for the side of the screen"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+# Windows' own HTTPS, so no crypto library is built in.
+ureq = { version = "3.6", default-features = false, features = ["native-tls", "gzip", "json"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4"] }
+# The version rodio's audio output uses, so it is only built once.
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging",
+    "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Registry",
+    "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+# Small rather than fast: it only has to keep up with one song.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true

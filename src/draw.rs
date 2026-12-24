@@ -1,0 +1,550 @@
+//! Drawing without a UI framework or the GPU: smooth shapes written straight into a
+//! bitmap, and Windows' own text on top. The bitmap only exists while painting.
+
+use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
+use windows::core::PCWSTR;
+
+pub const WHITE: u32 = 0xffffff;
+/// The colour of the hint and icons in a search box of colour `field`.
+pub fn hint(field: u32) -> u32 {
+    mix(field, WHITE, 0.8)
+}
+
+/// The accent while no cover is there to take one from.
+const EMBER: u32 = 0xff8a5c;
+
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+/// A 0xRRGGBB colour as GDI wants it.
+pub fn colorref(c: u32) -> COLORREF {
+    COLORREF((c & 0xff) << 16 | (c & 0xff00) | (c >> 16) & 0xff)
+}
+
+/// A rectangle in pixels.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Rc {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl Rc {
+    pub fn has(&self, x: i32, y: i32) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
+    }
+
+    /// The same rectangle with `by` more on every side.
+    pub fn grown(&self, by: i32) -> Rc {
+        Rc { x: self.x - by, y: self.y - by, w: self.w + 2 * by, h: self.h + 2 * by }
+    }
+
+    /// A square of `size` in the middle.
+    pub fn middle(&self, size: i32) -> Rc {
+        Rc { x: self.x + (self.w - size) / 2, y: self.y + (self.h - size) / 2, w: size, h: size }
+    }
+}
+
+pub struct Fonts {
+    pub title: HFONT,
+    pub text: HFONT,
+    pub bold: HFONT,
+    pub small: HFONT,
+    pub icon: HFONT,
+    pub icon_small: HFONT,
+    pub icon_big: HFONT,
+}
+
+impl Fonts {
+    pub fn new(scale: f32) -> Fonts {
+        // Windows 11's fonts, or what came before them.
+        let make = |names: [(&str, i32); 2], size: f32| unsafe {
+            // Colour fringes make text crisper, but not icons.
+            let quality = if names[0].0.ends_with("Icons") { ANTIALIASED_QUALITY } else { CLEARTYPE_QUALITY };
+            let dc = CreateCompatibleDC(None);
+            let [first, second] = names.map(|(name, weight)| {
+                let f = CreateFontW(-(size * scale).round() as i32, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, quality, 0, PCWSTR(wide(name).as_ptr()));
+                let old = SelectObject(dc, f.into());
+                let mut got = [0u16; 64];
+                let n = GetTextFaceW(dc, Some(&mut got)) as usize;
+                SelectObject(dc, old);
+                // (Windows shortens long names when asked, but not when answering.)
+                (f, String::from_utf16_lossy(&got[..n]).starts_with(name))
+            });
+            _ = DeleteDC(dc);
+            let (keep, drop) = if first.1 { (first.0, second.0) } else { (second.0, first.0) };
+            _ = DeleteObject(drop.into());
+            keep
+        };
+        let icons = [("Segoe Fluent Icons", 400), ("Segoe MDL2 Assets", 400)];
+        Fonts {
+            title: make([("Segoe UI Variable Display Semib", 600), ("Segoe UI", 600)], 16.5),
+            text: make([("Segoe UI Variable Text", 400), ("Segoe UI", 400)], 13.0),
+            bold: make([("Segoe UI Variable Text Semibold", 600), ("Segoe UI", 600)], 13.0),
+            small: make([("Segoe UI Variable Text", 400), ("Segoe UI", 400)], 12.0),
+            icon: make(icons, 14.0),
+            icon_small: make(icons, 10.0),
+            icon_big: make(icons, 30.0),
+        }
+    }
+}
+
+impl Drop for Fonts {
+    fn drop(&mut self) {
+        for f in [self.title, self.text, self.bold, self.small, self.icon, self.icon_small, self.icon_big] {
+            unsafe { _ = DeleteObject(f.into()) };
+        }
+    }
+}
+
+/// Album art, already scaled to the size it's drawn at.
+pub struct Picture {
+    pub size: i32,
+    pub pixels: Vec<u32>,
+}
+
+impl Picture {
+    /// The average colour of a part of the picture, given in fractions of its size.
+    fn average(&self, x: [f32; 2], y: [f32; 2]) -> [f32; 3] {
+        let at = |v: f32| ((v * self.size as f32) as i32).clamp(0, self.size - 1);
+        let (mut sum, mut n) = ([0.0; 3], 0.0);
+        for py in at(y[0])..=at(y[1]) {
+            for px in at(x[0])..=at(x[1]) {
+                let c = rgb(self.pixels[(py * self.size + px) as usize]);
+                (0..3).for_each(|i| sum[i] += c[i]);
+                n += 1.0;
+            }
+        }
+        sum.map(|s| s / n)
+    }
+
+    /// A smaller copy.
+    pub fn small(&self, size: i32) -> Picture {
+        let part = |i: i32| [i as f32 / size as f32, (i as f32 + 0.99) / size as f32 - 1.0 / self.size as f32];
+        let pixels = (0..size * size).map(|i| pack(self.average(part(i % size), part(i / size)))).collect();
+        Picture { size, pixels }
+    }
+}
+
+// ---- colours ----
+
+fn rgb(c: u32) -> [f32; 3] {
+    [16, 8, 0].map(|s| (c >> s & 0xff) as f32)
+}
+
+fn pack(c: [f32; 3]) -> u32 {
+    c.iter().fold(0, |all, v| all << 8 | v.clamp(0.0, 255.0) as u32)
+}
+
+/// How bright a colour looks, 0 to 255.
+fn luma(c: [f32; 3]) -> f32 {
+    0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+}
+
+pub fn mix(under: u32, over: u32, a: f32) -> u32 {
+    let (u, o) = (rgb(under), rgb(over));
+    pack(std::array::from_fn(|i| (u[i] + (o[i] - u[i]) * a).round()))
+}
+
+/// The panel's colours. They come from the album cover: a blurred, darkened copy of it is
+/// the background, and its strongest colour marks what's active.
+pub struct Look {
+    pub back: Vec<u32>,
+    pub accent: u32,
+    /// The search box. One flat colour, because Windows' text box can't be see-through.
+    pub field: u32,
+    pub dim: u32,
+    pub edge: u32,
+}
+
+impl Look {
+    pub fn new(cover: Option<&Picture>, w: i32, h: i32) -> Look {
+        const ACROSS: usize = 6;
+        const DOWN: usize = 8;
+        const BASE: [f32; 3] = [15.0, 15.0, 20.0];
+        let mut cells = [[[0f32; 3]; ACROSS]; DOWN];
+        for (j, row) in cells.iter_mut().enumerate() {
+            for (i, cell) in row.iter_mut().enumerate() {
+                let (x, y) = ((i as f32 + 0.5) / ACROSS as f32, (j as f32 + 0.5) / DOWN as f32);
+                *cell = match cover {
+                    Some(p) => {
+                        // The middle of the cover, in the panel's shape.
+                        let part = |v: f32, n: usize, of: f32| [0.5 + (v - 0.5 / n as f32 - 0.5) * of, 0.5 + (v + 0.5 / n as f32 - 0.5) * of];
+                        let c = p.average(part(x, ACROSS, w as f32 / h as f32), part(y, DOWN, 1.0));
+                        // Stronger colour, but never too bright for white text.
+                        let grey = luma(c);
+                        let c = c.map(|v| (grey + (v - grey) * 1.4).clamp(0.0, 255.0));
+                        let bright = luma(c).max(1.0);
+                        let scale = (62.0 * (1.0 - (-bright / 95.0).exp()) / bright).min(1.0) * (1.05 - 0.4 * y);
+                        std::array::from_fn(|k| BASE[k] * 0.7 + c[k] * scale)
+                    }
+                    None => {
+                        let glow = |cx: f32, cy: f32, size: f32| (-((x - cx).powi(2) + ((y - cy) * 1.4).powi(2)) / size).exp();
+                        let (a, b) = (glow(0.05, 0.0, 0.35), glow(1.0, 0.75, 0.22));
+                        std::array::from_fn(|k| BASE[k] + a * [52.0, 30.0, 84.0][k] + b * [70.0, 26.0, 24.0][k])
+                    }
+                };
+            }
+        }
+
+        // Smooth between the cells (a cubic B-spline, first across, then down), with a fine
+        // pattern of ±½ so that dark areas don't show bands.
+        let taps = |v: i32, size: i32, n: usize| {
+            let g = (v as f32 + 0.5) / size as f32 * n as f32 - 0.5;
+            let t = g - g.floor();
+            let weights = [(1.0 - t).powi(3), 3.0 * t.powi(3) - 6.0 * t * t + 4.0, -3.0 * t.powi(3) + 3.0 * t * t + 3.0 * t + 1.0, t.powi(3)];
+            std::array::from_fn::<_, 4, _>(|k| ((g.floor() as i32 + k as i32 - 1).clamp(0, n as i32 - 1) as usize, weights[k] / 6.0))
+        };
+        let across: Vec<_> = (0..w).map(|x| taps(x, w, ACROSS)).collect();
+        let rows: Vec<Vec<[f32; 3]>> = cells.iter().map(|row| across.iter().map(|t| std::array::from_fn(|k| t.iter().map(|&(i, a)| row[i][k] * a).sum())).collect()).collect();
+        let mut back = Vec::with_capacity((w * h) as usize);
+        for y in 0..h {
+            let t = taps(y, h, DOWN);
+            for x in 0..w as usize {
+                const GRAIN: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+                let grain = (GRAIN[(y as usize & 3) * 4 + (x & 3)] as f32 + 0.5) / 16.0;
+                back.push(pack(std::array::from_fn(|k| t.iter().map(|&(j, a)| rows[j][x][k] * a).sum::<f32>() + grain)));
+            }
+        }
+
+        let behind = |y: f32| back[((h as f32 * y) as i32 * w + w / 2) as usize];
+        Look { accent: cover.map_or(EMBER, accent), field: mix(behind(0.07), WHITE, 0.1), dim: mix(behind(0.5), WHITE, 0.74), edge: mix(behind(0.5), WHITE, 0.2), back }
+    }
+}
+
+/// The cover's strongest colour, light enough to stand out on the dark panel. White for a
+/// cover without colour.
+fn accent(p: &Picture) -> u32 {
+    const HUES: usize = 12;
+    let mut hues = [([0f32; 3], 0f32); HUES];
+    let mut all = 0.0;
+    for &px in p.pixels.iter().step_by(5) {
+        all += 1.0;
+        let c = rgb(px);
+        let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+        let (range, strength) = (hi - lo, (hi - lo) / hi.max(1.0));
+        if hi < 50.0 || strength < 0.25 {
+            continue;
+        }
+        let hue = if hi == c[0] { ((c[1] - c[2]) / range).rem_euclid(6.0) } else if hi == c[1] { (c[2] - c[0]) / range + 2.0 } else { (c[0] - c[1]) / range + 4.0 };
+        let weight = strength * strength * hi / 255.0;
+        let bin = &mut hues[(hue / 6.0 * HUES as f32) as usize % HUES];
+        (0..3).for_each(|i| bin.0[i] += c[i] * weight);
+        bin.1 += weight;
+    }
+    let best = hues.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+    if best.1 / all < 0.012 {
+        return 0xf1f1f5;
+    }
+    let c = best.0.map(|v| v / best.1);
+    let top = c[0].max(c[1]).max(c[2]);
+    let mut c = pack(c.map(|v| v * 250.0 / top));
+    while luma(rgb(c)) < 176.0 {
+        c = mix(c, WHITE, 0.08);
+    }
+    c
+}
+
+// ---- shapes ----
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+pub struct Canvas {
+    pub dc: HDC,
+    bitmap: HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut u32,
+    w: i32,
+    h: i32,
+    clip: Rc,
+}
+
+impl Canvas {
+    pub fn new(like: HDC, w: i32, h: i32) -> windows::core::Result<Canvas> {
+        unsafe {
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
+                ..Default::default()
+            };
+            let mut bits = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(Some(like), &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            let dc = CreateCompatibleDC(Some(like));
+            let old = SelectObject(dc, bitmap.into());
+            SetBkMode(dc, TRANSPARENT);
+            Ok(Canvas { dc, bitmap, old, bits: bits.cast(), w, h, clip: Rc { x: 0, y: 0, w, h } })
+        }
+    }
+
+    fn pixels(&mut self) -> &mut [u32] {
+        // SAFETY: the bitmap is w*h 32-bit pixels and lives as long as `self`; GDI's
+        // batched drawing is flushed before the memory is touched.
+        unsafe {
+            _ = GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize)
+        }
+    }
+
+    /// Fills the canvas with a ready-made background of its size.
+    pub fn fill(&mut self, back: &[u32]) {
+        let px = self.pixels();
+        if px.len() == back.len() {
+            px.copy_from_slice(back);
+        }
+    }
+
+    /// Limits drawing to `r`, or lifts the limit.
+    pub fn clip(&mut self, r: Option<Rc>) {
+        self.clip = r.unwrap_or(Rc { x: 0, y: 0, w: self.w, h: self.h });
+        unsafe {
+            SelectClipRgn(self.dc, None);
+            if let Some(r) = r {
+                IntersectClipRect(self.dc, r.x, r.y, r.x + r.w, r.y + r.h);
+            }
+        }
+    }
+
+    /// Visits every pixel of `r` inside the clip, with its position in `r`.
+    fn each(&mut self, r: Rc, mut paint: impl FnMut(&mut u32, i32, i32)) {
+        let (w, h, c) = (self.w, self.h, self.clip);
+        let px = self.pixels();
+        for y in r.y.max(c.y).max(0)..(r.y + r.h).min(c.y + c.h).min(h) {
+            for x in r.x.max(c.x).max(0)..(r.x + r.w).min(c.x + c.w).min(w) {
+                paint(&mut px[(y * w + x) as usize], x - r.x, y - r.y);
+            }
+        }
+    }
+
+    /// A rounded rectangle; `a` is how solid it is.
+    pub fn round(&mut self, r: Rc, radius: f32, color: u32, a: f32) {
+        let far = rounded(r, radius);
+        self.each(r, |p, x, y| {
+            let c = (0.5 - far(x, y)).clamp(0.0, 1.0);
+            if c > 0.0 {
+                *p = mix(*p, color, c * a);
+            }
+        });
+    }
+
+    /// A soft shadow around a rounded rectangle.
+    pub fn shadow(&mut self, r: Rc, radius: f32, reach: i32, a: f32) {
+        let far = rounded(r, radius);
+        self.each(r.grown(reach), |p, x, y| {
+            let d = far(x - reach, y - reach) / reach as f32;
+            if d > -0.2 && d < 1.0 {
+                *p = mix(*p, 0, a * (1.0 - d.max(0.0)).powi(3));
+            }
+        });
+    }
+
+    pub fn picture(&mut self, r: Rc, radius: f32, pic: &Picture) {
+        let far = rounded(r, radius);
+        self.each(r, |p, x, y| {
+            if let Some(&color) = pic.pixels.get((y * pic.size + x) as usize).filter(|_| x < pic.size) {
+                *p = mix(*p, color, (0.5 - far(x, y)).clamp(0.0, 1.0));
+            }
+        });
+    }
+
+    /// A solid triangle with softened corners, pointing right (or left), in the middle of `r`.
+    fn triangle(&mut self, r: Rc, size: f32, shift: f32, left: bool, color: u32) {
+        let (cx, cy, soft) = (r.w as f32 / 2.0 + shift, r.h as f32 / 2.0, size * 0.1);
+        let turn = if left { -1.0 } else { 1.0 };
+        let (back, tip, tall) = (-0.42 * size + soft, 0.5 * size - soft * 1.6, 0.5 * size - soft * 1.3);
+        let corners = [(back, -tall), (tip, 0.0), (back, tall)];
+        self.each(r, |p, x, y| {
+            let at = ((x as f32 + 0.5 - cx) * turn, y as f32 + 0.5 - cy);
+            let c = (0.5 + soft - polygon(at, &corners)).clamp(0.0, 1.0);
+            if c > 0.0 {
+                *p = mix(*p, color, c);
+            }
+        });
+    }
+
+    pub fn play(&mut self, r: Rc, size: f32, color: u32) {
+        self.triangle(r, size, size * 0.06, false, color);
+    }
+
+    pub fn pause(&mut self, r: Rc, size: f32, color: u32) {
+        let (bar, gap, tall) = ((size * 0.27).round() as i32, (size * 0.24).round() as i32, (size * 0.86).round() as i32);
+        let x = r.x + (r.w - 2 * bar - gap) / 2;
+        for x in [x, x + bar + gap] {
+            self.round(Rc { x, y: r.y + (r.h - tall) / 2, w: bar, h: tall }, bar as f32 * 0.35, color, 1.0);
+        }
+    }
+
+    /// Next, or previous.
+    pub fn skip(&mut self, r: Rc, size: f32, back: bool, color: u32) {
+        let turn = if back { -1.0 } else { 1.0 };
+        self.triangle(r, size, -size * 0.1 * turn, back, color);
+        let (bar, tall) = ((size * 0.17).round().max(2.0) as i32, (size * 0.86).round() as i32);
+        let x = r.x + r.w / 2 + (size * 0.45 * turn) as i32 - bar / 2;
+        self.round(Rc { x, y: r.y + (r.h - tall) / 2, w: bar, h: tall }, bar as f32 / 2.0, color, 1.0);
+    }
+
+    /// One line of text, cut with "…" when it doesn't fit.
+    pub fn text(&self, s: &str, r: Rc, font: HFONT, color: u32, align: Align) {
+        let mut s: Vec<u16> = s.encode_utf16().collect();
+        if s.is_empty() || r.w <= 0 {
+            return;
+        }
+        let mut rc = RECT { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h };
+        let side = match align {
+            Align::Left => DT_LEFT,
+            Align::Center => DT_CENTER,
+            Align::Right => DT_RIGHT,
+        };
+        unsafe {
+            SelectObject(self.dc, font.into());
+            SetTextColor(self.dc, colorref(color));
+            DrawTextW(self.dc, &mut s, &mut rc, side | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
+    }
+
+    pub fn show(&self, to: HDC) {
+        unsafe { _ = BitBlt(to, 0, 0, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY) };
+    }
+
+    /// Draws the slim tab that stays at the edge of the screen, and hands it to its window.
+    /// `done` is how much of the song has played.
+    pub fn show_tab(&mut self, window: HWND, at: (i32, i32), right: bool, done: f32, color: u32) {
+        let (w, h) = (self.w, self.h);
+        let unit = w as f32 / 12.0;
+        // The tab runs on past the edge, so only its inner corners are round.
+        let tab = Rc { x: if right { (2.0 * unit) as i32 } else { -w }, y: 0, w: 2 * w - (2.0 * unit) as i32, h };
+        let thick = (3.0 * unit).round() as i32;
+        let line = Rc { x: if right { w - thick - (3.0 * unit).round() as i32 } else { (3.0 * unit).round() as i32 }, y: (14.0 * unit) as i32, w: thick, h: h - 2 * (14.0 * unit) as i32 };
+        let (in_tab, in_line) = (rounded(tab, 7.0 * unit), rounded(line, thick as f32));
+        let split = line.h as f32 * (1.0 - done);
+        let rest = mix(0x4a4b54, color, 0.3);
+        self.each(Rc { x: 0, y: 0, w, h }, |p, x, y| {
+            let edge = in_tab(x - tab.x, y - tab.y);
+            let cover = (0.5 - edge).clamp(0.0, 1.0);
+            // A faint light rim keeps it visible on dark windows.
+            let mut c = mix(0x15151b, WHITE, 0.26 * (1.0 - (edge + 1.0).abs()).clamp(0.0, 1.0));
+            let on = (0.5 - in_line(x - line.x, y - line.y)).clamp(0.0, 1.0);
+            let lit = ((y - line.y) as f32 + 0.5 - split + 0.5).clamp(0.0, 1.0);
+            c = mix(c, mix(rest, color, lit), on);
+            // Never fully see-through, so that the mouse finds all of it.
+            let a = (cover * 0.92).max(1.0 / 255.0);
+            *p = pack(rgb(c).map(|v| v * a)) | ((a * 255.0) as u32) << 24;
+        });
+        unsafe {
+            _ = GdiFlush();
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            _ = UpdateLayeredWindow(window, None, Some(&POINT { x: at.0, y: at.1 }), Some(&SIZE { cx: w, cy: h }), Some(self.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+        }
+    }
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            _ = DeleteObject(self.bitmap.into());
+            _ = DeleteDC(self.dc);
+        }
+    }
+}
+
+/// How far a pixel is outside a rounded rectangle (negative inside).
+fn rounded(r: Rc, radius: f32) -> impl Fn(i32, i32) -> f32 {
+    let (hw, hh) = (r.w as f32 / 2.0, r.h as f32 / 2.0);
+    let radius = radius.min(hw).min(hh);
+    move |x, y| {
+        let dx = (x as f32 + 0.5 - hw).abs() - (hw - radius);
+        let dy = (y as f32 + 0.5 - hh).abs() - (hh - radius);
+        dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius
+    }
+}
+
+/// How far a point is outside a polygon (negative inside).
+fn polygon(p: (f32, f32), v: &[(f32, f32)]) -> f32 {
+    let (mut near, mut side) = (f32::MAX, 1.0);
+    for i in 0..v.len() {
+        let (a, b) = (v[i], v[(i + v.len() - 1) % v.len()]);
+        let (ex, ey, wx, wy) = (b.0 - a.0, b.1 - a.1, p.0 - a.0, p.1 - a.1);
+        let t = ((wx * ex + wy * ey) / (ex * ex + ey * ey)).clamp(0.0, 1.0);
+        near = near.min((wx - ex * t).hypot(wy - ey * t));
+        let c = [p.1 >= a.1, p.1 < b.1, ex * wy > ey * wx];
+        if c == [true; 3] || c == [false; 3] {
+            side = -side;
+        }
+    }
+    near * side
+}
+
+/// Decodes a JPEG, PNG or WebP with Windows' own decoder, cropped square and scaled.
+/// The calling thread must have COM started.
+pub fn picture(bytes: &[u8], size: i32) -> windows::core::Result<Picture> {
+    use windows::Win32::Graphics::Imaging::*;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let stream = wic.CreateStream()?;
+        stream.InitializeFromMemory(bytes)?;
+        let frame = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
+        let (mut w, mut h) = (0, 0);
+        frame.GetSize(&mut w, &mut h)?;
+        let side = w.min(h) as i32;
+        let clip = wic.CreateBitmapClipper()?;
+        clip.Initialize(&frame, &WICRect { X: (w as i32 - side) / 2, Y: (h as i32 - side) / 2, Width: side, Height: side })?;
+        let scale = wic.CreateBitmapScaler()?;
+        scale.Initialize(&clip, size as u32, size as u32, WICBitmapInterpolationModeFant)?;
+        let conv = wic.CreateFormatConverter()?;
+        conv.Initialize(&scale, &GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+        let mut raw = vec![0u8; (size * size * 4) as usize];
+        conv.CopyPixels(std::ptr::null(), size as u32 * 4, &mut raw)?;
+        let pixels = raw.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], 0])).collect();
+        Ok(Picture { size, pixels })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plain(color: u32) -> Picture {
+        Picture { size: 40, pixels: vec![color; 1600] }
+    }
+
+    /// WCAG contrast between two colours.
+    fn contrast(a: u32, b: u32) -> f32 {
+        let light = |c: u32| {
+            let [r, g, b] = rgb(c).map(|v| if v / 255.0 <= 0.04 { v / 255.0 / 12.92 } else { ((v / 255.0 + 0.055) / 1.055).powf(2.4) });
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        light(a).max(light(b)) / light(a).min(light(b))
+    }
+
+    #[test]
+    fn text_stays_readable_on_any_cover() {
+        for color in [0xffffff, 0xffff00, 0x00ff00, 0x00ffff, 0xff0000, 0x0000ff, 0xff00ff, 0x000000, 0x808080, 0xffc0cb] {
+            let look = Look::new(Some(&plain(color)), 300, 430);
+            assert_eq!(look.back.len(), 300 * 430);
+            for &b in look.back.iter().step_by(997) {
+                assert!(contrast(b, WHITE) > 7.0, "white on {b:06x} from {color:06x}");
+                assert!(contrast(b, look.dim) > 4.5, "dim {:06x} on {b:06x} from {color:06x}", look.dim);
+                assert!(contrast(b, look.accent) > 4.5, "accent {:06x} on {b:06x} from {color:06x}", look.accent);
+            }
+            assert!(contrast(look.field, hint(look.field)) > 4.5, "hint on {:06x} from {color:06x}", look.field);
+        }
+    }
+
+    #[test]
+    fn accent_follows_the_cover() {
+        let [r, g, b] = rgb(accent(&plain(0x802010)));
+        assert!(r > g && r > b);
+        assert_eq!(accent(&plain(0x777777)), 0xf1f1f5);
+        let small = plain(0x123456).small(8);
+        assert!(small.pixels.len() == 64 && small.pixels.iter().all(|&p| p == 0x123456));
+    }
+}
