@@ -7,7 +7,7 @@
 //! an `Event`, so the window never freezes. Each search and each song has a number; an
 //! answer whose number is out of date is dropped.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, GUID, PCWSTR, w};
 
 use crate::glass::{self, Glass};
-use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, WHITE, colorref, wide};
+use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, Stamp, WHITE, colorref, wide};
 use crate::library::{self, Library, Playlist};
 use crate::media::{self, Media};
 use crate::meter::{Levels, Meter};
@@ -520,6 +520,8 @@ struct App {
     awake: bool,
     /// Stands for a missing cover on the notch.
     blank: Picture,
+    /// The cat on the first page, once it has been drawn at this scaling.
+    cat: OnceCell<Stamp>,
     started: Instant,
 
     page: Page,
@@ -2863,6 +2865,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_DPICHANGED => with(|a| {
                 let old = std::mem::replace(&mut a.dpi, (wp.0 & 0xffff) as i32);
                 a.fonts = Fonts::new(a.dpi as f32 / 96.0);
+                a.cat = OnceCell::new();
                 a.notch_fonts = Fonts::new(a.scale());
                 SendMessageW(a.edit, WM_SETFONT, Some(WPARAM(a.fonts.text.0 as usize)), Some(LPARAM(1)));
                 a.art = None;
@@ -3040,6 +3043,7 @@ pub fn run() -> Result<()> {
             levels: Arc::default(),
             awake: true,
             blank: Picture { size: 1, pixels: vec![0] },
+            cat: OnceCell::new(),
             started: Instant::now(),
             page: Page::Home,
             trail: vec![],

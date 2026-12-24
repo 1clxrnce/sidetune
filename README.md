@@ -1,3 +1,5 @@
+<img src="assets/logo.png" alt="" width="96">
+
 # SideTune
 
 A tiny music player that lives at the edge of your Windows screen. Search a song or an

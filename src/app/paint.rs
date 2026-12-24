@@ -110,19 +110,24 @@ impl App {
         }
     }
 
-    /// A picture in the middle of the panel with a line or two under it.
+    /// A picture in the middle of the panel (the cat without an `icon`) with a line or two under it.
     fn paint_message(&self, c: &mut Canvas, icon: &str, title: &str, more: &str) {
         let area = self.list_area();
         let y = (area.y + area.h / 2) * 96 / self.dpi - 78;
         let disc = self.rc(WIDTH / 2 - 38, y, 76, 76);
-        c.round(disc, disc.w as f32 / 2.0, WHITE, 0.08);
-        c.text(icon, disc, self.fonts.icon_big, self.look.accent, Align::Center);
+        if icon.is_empty() {
+            c.round(self.rc(WIDTH / 2 - 46, y - 18, 92, 92), self.px(46) as f32, WHITE, 0.1);
+            c.stamp(self.rc(0, y, WIDTH, 80), self.cat.get_or_init(|| Stamp::cat(self.px(120))));
+        } else {
+            c.round(disc, disc.w as f32 / 2.0, WHITE, 0.08);
+            c.text(icon, disc, self.fonts.icon_big, self.look.accent, Align::Center);
+        }
         c.text(title, self.rc(16, y + 92, WIDTH - 32, 24), self.fonts.title, TEXT, Align::Center);
         c.text(more, self.rc(16, y + 118, WIDTH - 32, 18), self.fonts.small, self.look.dim, Align::Center);
     }
 
     fn paint_welcome(&self, c: &mut Canvas) {
-        self.paint_message(c, "\u{ec4f}", "What do you want to hear?", "Type a song or an artist, then press Enter");
+        self.paint_message(c, "", "What do you want to hear?", "Type a song or an artist, then press Enter");
         if !self.pinned {
             c.text("Slides away by itself. Right-click to keep it open.", self.rc(8, HEIGHT - 36, WIDTH - 16, 18), self.fonts.small, self.look.dim, Align::Center);
         }

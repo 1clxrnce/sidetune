@@ -3,6 +3,7 @@
 
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect};
 use windows::core::PCWSTR;
 
@@ -164,6 +165,49 @@ impl Picture {
         let at = |x: i32, y: i32| self.pixels[(y.min(last) * self.size + x.min(last)) as usize];
         let across = |y: i32| mix(at(left, y), at(left + 1, y), x - left as f32);
         mix(across(top), across(top + 1), y - top as f32)
+    }
+}
+
+/// A picture that you can see through in places. Its colours are already darker by that much.
+pub struct Stamp {
+    w: i32,
+    h: i32,
+    pixels: Vec<u32>,
+}
+
+impl Stamp {
+    /// The app's cat.
+    pub fn cat(w: i32) -> Stamp {
+        // (Windows' decoder needs COM, which the window's own thread doesn't have.)
+        let made = std::thread::spawn(move || unsafe {
+            let ready = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+            let s = stamp(include_bytes!("../assets/cat.png"), w);
+            if ready {
+                CoUninitialize();
+            }
+            s
+        });
+        made.join().ok().and_then(Result::ok).unwrap_or(Stamp { w: 0, h: 0, pixels: vec![] })
+    }
+}
+
+fn stamp(bytes: &[u8], w: i32) -> windows::core::Result<Stamp> {
+    use windows::Win32::Graphics::Imaging::*;
+    unsafe {
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let stream = wic.CreateStream()?;
+        stream.InitializeFromMemory(bytes)?;
+        let frame = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
+        let (mut fw, mut fh) = (0, 0);
+        frame.GetSize(&mut fw, &mut fh)?;
+        let h = (w * fh as i32 + fw as i32 / 2) / fw as i32;
+        let conv = wic.CreateFormatConverter()?;
+        conv.Initialize(&frame, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+        let scale = wic.CreateBitmapScaler()?;
+        scale.Initialize(&conv, w as u32, h as u32, WICBitmapInterpolationModeFant)?;
+        let mut raw = vec![0u8; (w * h * 4) as usize];
+        scale.CopyPixels(std::ptr::null(), w as u32 * 4, &mut raw)?;
+        Ok(Stamp { w, h, pixels: raw.as_chunks().0.iter().map(|&p| u32::from_le_bytes(p)).collect() })
     }
 }
 
@@ -437,6 +481,17 @@ impl Canvas {
         });
     }
 
+    /// `s` in the middle of `r`, standing on its lower edge.
+    pub fn stamp(&mut self, r: Rc, s: &Stamp) {
+        let at = Rc { x: r.x + (r.w - s.w) / 2, y: r.y + r.h - s.h, w: s.w, h: s.h };
+        self.each(at, |p, x, y| {
+            let c = s.pixels[(y * s.w + x) as usize];
+            let clear = 1.0 - (c >> 24) as f32 / 255.0;
+            let (under, over) = (rgb(*p), rgb(c & 0xffffff));
+            *p = pack(std::array::from_fn(|i| (under[i] * clear + over[i]).round().min(255.0)));
+        });
+    }
+
     /// A solid triangle with softened corners, pointing right (or left), in the middle of `r`.
     fn triangle(&mut self, r: Rc, size: f32, shift: f32, left: bool, color: u32) {
         let (cx, cy, soft) = (r.w as f32 / 2.0 + shift, r.h as f32 / 2.0, size * 0.1);
@@ -581,7 +636,6 @@ fn polygon(p: (f32, f32), v: &[(f32, f32)]) -> f32 {
 /// The calling thread must have COM started.
 pub fn picture(bytes: &[u8], size: i32) -> windows::core::Result<Picture> {
     use windows::Win32::Graphics::Imaging::*;
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let stream = wic.CreateStream()?;

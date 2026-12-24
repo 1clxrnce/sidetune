@@ -8,7 +8,7 @@ use windows::Win32::UI::Shell::*;
 use windows::core::PCSTR;
 
 /// The icon's number in the app's resources. (The first is the app's own.)
-const ICON: PCWSTR = PCWSTR(2 as _);
+const ICON: PCWSTR = PCWSTR(1 as _);
 
 // What the menu can do.
 const SHOW_HIDE: usize = 1;
