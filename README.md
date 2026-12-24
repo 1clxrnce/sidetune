@@ -1,10 +1,11 @@
 # SideTune
 
 A tiny music player that lives at the edge of your Windows screen. Search a song, click it,
-and similar songs keep playing after it. No browser inside, no account, no API key.
+and similar songs keep playing after it. Line up what comes next, like songs, and make
+playlists. No browser inside, no account, no API key.
 
-At rest it's only a slim tab at the side. Point at the tab and the player slides in; move
-away and it slides out again. The music keeps playing.
+At rest it's only a slim tab at the left, the top or the right of the screen. Point at the
+tab and the player slides in; move away and it slides out again. The music keeps playing.
 
 ## Using it
 
@@ -12,20 +13,41 @@ away and it slides out again. The music keeps playing.
 | --- | --- |
 | Point at the tab (or click it) | Bring the player out |
 | Move the mouse away, or press Esc | Send it back; music goes on |
-| Click the pin | Keep it open |
 | Type and press Enter | Search songs |
 | Click a result, or ↓ ↑ then Enter | Play it |
-| Click the small player under the results | Go back to the song playing |
-| Drag an empty part of the player | Move it, or put it on the other side or screen |
+| Right-click a song, or click its ⋯ | Play it next, add it to the queue or a playlist, or like it |
+| Click a heart | Like the song, or stop liking it |
+| Click the books at the top | Open your library: liked songs and playlists |
+| Click the list beside the song's controls | See the queue |
+| Click the small player at the bottom | Go back to the song playing |
+| Drag an empty part of the player | Move it along the edge, or to another edge or screen |
 | Scroll over the player | Change the volume |
 | Press Space (after clicking a result) | Play or pause |
-| Click ⋯, or right-click | Start with Windows, change sides, or quit |
+| Click ⋯ at the top | Keep it open, start with Windows, choose the edge, or quit |
 
 It stays out while you type, and for a few seconds after. It hides itself, tab and all,
 while something is full screen. The tab's light shows how much of the song has played. The
 colours come from the album cover.
 
-Its position and volume are kept in `SideTune.ini`, next to the app.
+## The queue
+
+The song you click plays at once. After it come the songs you added, then the rest of the
+playlist if you started one, then similar songs. Clicking another song doesn't clear what
+you added.
+
+Drag your own songs in the queue to change their order, or click ✕ to take one out. The
+queue is empty again after you quit.
+
+## Liked songs and playlists
+
+They're kept on your PC, in `%APPDATA%\SideTune\library.json`, so there's no account to
+make. They stay when you replace the app with a newer one. They don't sync: to have them on
+another PC, copy that file to the same place there. If you delete it, they're gone.
+
+`library.bak`, in the same folder, is a copy from the last time the app started. It's used
+if the file is ever damaged.
+
+The player's position and volume are in `SideTune.ini`, next to the app.
 
 ## Building it
 
@@ -36,13 +58,17 @@ cargo build --release
 If the linker says it "cannot open file", the folder's path is too long: move the project
 somewhere short, such as `C:\dev\sidetune`.
 
-`cargo test --release` checks searching, streaming and seeking against the real service.
+`cargo test --release` checks the queue and the library, and searching, streaming and
+seeking against the real service.
 
 ## How it works
 
 - `src/yt.rs` asks YouTube Music's web API for songs, similar songs and a song's audio link.
-- `src/stream.rs` downloads the song into memory while it plays. Nothing is saved to disk.
-- `src/app.rs` is the window: what it shows, and when it comes and goes.
+- `src/stream.rs` downloads the song into memory while it plays. Music is never saved to disk.
+- `src/queue.rs` decides what plays next.
+- `src/library.rs` keeps the liked songs and playlists.
+- `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
+  what it looks like.
 - `src/draw.rs` draws it with plain Windows calls, and picks its colours from the cover.
 
 The approach (which requests to make, and playing them through rodio) comes from

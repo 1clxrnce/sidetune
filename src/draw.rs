@@ -12,6 +12,9 @@ pub fn hint(field: u32) -> u32 {
     mix(field, WHITE, 0.8)
 }
 
+/// Something is about to be lost.
+pub const WARN: u32 = 0xffbcb4;
+
 /// The accent while no cover is there to take one from.
 const EMBER: u32 = 0xff8a5c;
 
@@ -22,6 +25,14 @@ pub fn wide(s: &str) -> Vec<u16> {
 /// A 0xRRGGBB colour as GDI wants it.
 pub fn colorref(c: u32) -> COLORREF {
     COLORREF((c & 0xff) << 16 | (c & 0xff00) | (c >> 16) & 0xff)
+}
+
+/// An edge of the screen the panel can live at.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Edge {
+    Left,
+    Top,
+    Right,
 }
 
 /// A rectangle in pixels.
@@ -157,6 +168,8 @@ pub struct Look {
     pub accent: u32,
     /// The search box. One flat colour, because Windows' text box can't be see-through.
     pub field: u32,
+    /// Menus and messages, which lie over the rest.
+    pub card: u32,
     pub dim: u32,
     pub edge: u32,
 }
@@ -212,7 +225,7 @@ impl Look {
         }
 
         let behind = |y: f32| back[((h as f32 * y) as i32 * w + w / 2) as usize];
-        Look { accent: cover.map_or(EMBER, accent), field: mix(behind(0.07), WHITE, 0.1), dim: mix(behind(0.5), WHITE, 0.74), edge: mix(behind(0.5), WHITE, 0.2), back }
+        Look { accent: cover.map_or(EMBER, accent), field: mix(behind(0.07), WHITE, 0.1), card: mix(mix(behind(0.5), 0x15151b, 0.3), WHITE, 0.12), dim: mix(behind(0.5), WHITE, 0.74), edge: mix(behind(0.5), WHITE, 0.2), back }
     }
 }
 
@@ -413,25 +426,32 @@ impl Canvas {
         unsafe { _ = BitBlt(to, 0, 0, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY) };
     }
 
-    /// Draws the slim tab that stays at the edge of the screen, and hands it to its window.
+    /// Draws the slim tab that stays at an edge of the screen, and hands it to its window.
     /// `done` is how much of the song has played.
-    pub fn show_tab(&mut self, window: HWND, at: (i32, i32), right: bool, done: f32, color: u32) {
+    pub fn show_tab(&mut self, window: HWND, at: (i32, i32), edge: Edge, done: f32, color: u32) {
         let (w, h) = (self.w, self.h);
-        let unit = w as f32 / 12.0;
-        // The tab runs on past the edge, so only its inner corners are round.
-        let tab = Rc { x: if right { (2.0 * unit) as i32 } else { -w }, y: 0, w: 2 * w - (2.0 * unit) as i32, h };
+        // Seen from the edge of the screen: how deep it is, and how long.
+        let (deep, long) = if edge == Edge::Top { (h, w) } else { (w, h) };
+        let unit = long as f32 / 104.0;
+        // It runs on past the edge, so only its inner corners are round.
+        let tab = Rc { x: -deep, y: 0, w: 2 * deep - (2.0 * unit) as i32, h: long };
         let thick = (3.0 * unit).round() as i32;
-        let line = Rc { x: if right { w - thick - (3.0 * unit).round() as i32 } else { (3.0 * unit).round() as i32 }, y: (14.0 * unit) as i32, w: thick, h: h - 2 * (14.0 * unit) as i32 };
+        let line = Rc { x: thick, y: (14.0 * unit) as i32, w: thick, h: long - 2 * (14.0 * unit) as i32 };
         let (in_tab, in_line) = (rounded(tab, 7.0 * unit), rounded(line, thick as f32));
-        let split = line.h as f32 * (1.0 - done);
         let rest = mix(0x4a4b54, color, 0.3);
         self.each(Rc { x: 0, y: 0, w, h }, |p, x, y| {
+            // From the edge inwards, and along it: from the bottom up, or from the left.
+            let (x, y) = match edge {
+                Edge::Left => (x, h - 1 - y),
+                Edge::Right => (w - 1 - x, h - 1 - y),
+                Edge::Top => (y, x),
+            };
             let edge = in_tab(x - tab.x, y - tab.y);
             let cover = (0.5 - edge).clamp(0.0, 1.0);
             // A faint light rim keeps it visible on dark windows.
             let mut c = mix(0x15151b, WHITE, 0.26 * (1.0 - (edge + 1.0).abs()).clamp(0.0, 1.0));
             let on = (0.5 - in_line(x - line.x, y - line.y)).clamp(0.0, 1.0);
-            let lit = ((y - line.y) as f32 + 0.5 - split + 0.5).clamp(0.0, 1.0);
+            let lit = (line.h as f32 * done - (y - line.y) as f32).clamp(0.0, 1.0);
             c = mix(c, mix(rest, color, lit), on);
             // Never fully see-through, so that the mouse finds all of it.
             let a = (cover * 0.92).max(1.0 / 255.0);
@@ -536,6 +556,9 @@ mod tests {
                 assert!(contrast(b, look.accent) > 4.5, "accent {:06x} on {b:06x} from {color:06x}", look.accent);
             }
             assert!(contrast(look.field, hint(look.field)) > 4.5, "hint on {:06x} from {color:06x}", look.field);
+            for text in [WHITE, look.accent, hint(look.card), WARN] {
+                assert!(contrast(look.card, text) > 4.5, "{text:06x} on the card {:06x} from {color:06x}", look.card);
+            }
         }
     }
 

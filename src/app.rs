@@ -8,8 +8,8 @@
 //! answer whose number is out of date is dropped.
 
 use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -29,9 +29,13 @@ use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
-use crate::draw::{self, Align, Canvas, Fonts, Look, Picture, Rc, WHITE, colorref, wide};
+use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, WHITE, colorref, wide};
+use crate::library::{self, Library, Playlist};
+use crate::queue::{Entry, Queue, Why};
 use crate::stream::Buf;
 use crate::yt::{self, Song};
+
+mod paint;
 
 // Sizes, in pixels at 100% display scaling.
 const WIDTH: i32 = 300;
@@ -40,13 +44,23 @@ const HEIGHT: i32 = 430;
 const GAP: i32 = 10;
 const TAB_W: i32 = 12;
 const TAB_H: i32 = 104;
+/// At the top it's thinner, because there it lies over the title bars of other windows.
+const TAB_FLAT: i32 = 10;
 const ART: i32 = 192;
 const THUMB: i32 = 38;
 const LIST: i32 = 58;
 const ROW: i32 = 50;
+/// The title of a page, above its list.
+const HEAD: i32 = 36;
+/// A heading between songs.
+const HEADING: i32 = 30;
 /// The song playing, at the bottom while something else fills the panel.
 const MINI: i32 = 56;
 const OPTION: i32 = 44;
+/// The options' line with the edges to choose from.
+const POSITION: usize = 2;
+const MENU: i32 = 210;
+const ITEM: i32 = 34;
 
 const TEXT: u32 = 0xf4f5f8;
 
@@ -61,10 +75,13 @@ const FULLSCREEN: usize = 2;
 const REST: usize = 3;
 const WATCH: usize = 4;
 const PEEK: usize = 5;
+const TOAST: usize = 6;
 
 /// How long the mouse rests on the tab before the panel comes out, so that passing by (or
 /// using the scroll bar beneath) doesn't open it.
 const DWELL: u32 = 110;
+/// The same at the top, where the mouse has more to do.
+const DWELL_TOP: u32 = 220;
 /// How long the mouse is away before the panel leaves.
 const LINGER: Duration = Duration::from_millis(450);
 /// How long after the last key (or answer) the search box still counts as in use.
@@ -78,12 +95,12 @@ const TAB_CLASS: PCWSTR = w!("SideTuneTab");
 /// Start as only the tab, for starting with Windows.
 const QUIET: &str = "--quiet";
 
-/// The number of the latest search, for the threads that fetch its pictures.
-static LATEST: AtomicU64 = AtomicU64::new(0);
+const SEARCH_HINT: &str = "Search songs";
 
 enum Event {
     Found(u64, Result<Vec<Song>>),
-    Thumb(u64, usize, Picture),
+    /// A small cover for a list, by its link.
+    Thumb(String, Option<Picture>),
     Ready(u64, Duration, Result<(Arc<Buf>, Box<dyn Source + Send>)>),
     /// The next song, fetched early.
     Ahead(String, Arc<Buf>),
@@ -91,6 +108,8 @@ enum Event {
     Art(Box<Cover>, Look),
     Ended(u64),
     AudioLost,
+    /// The library couldn't be written.
+    Unsaved,
 }
 
 /// A song's album art, and the link it came from.
@@ -105,27 +124,219 @@ enum Hit {
     Nothing,
     Field,
     Clear,
-    Pin,
+    Library,
     More,
+    /// For the song playing: the heart, and the button for adding it to a playlist.
+    Like,
+    AddTo,
     Prev,
     Play,
     Next,
     Bar,
     Mute,
     Volume,
-    /// The song playing, at the bottom of the results.
+    /// The queue button.
+    Queue,
+    /// The song playing, at the bottom of other pages.
     Mini,
+    Back,
+    /// Beside a page's title.
+    PlayAll,
+    About,
+    /// A line of the page, and the buttons on it.
     Row(usize),
+    Heart(usize),
+    Dots(usize),
+    Drop(usize),
+    /// Clears what the user added to the queue.
+    Empty(usize),
     Choice(usize),
+    Dock(Edge),
+    /// A line of the menu, and everything outside the menu.
+    Item(usize),
+    Shade,
+    Toast,
+}
+
+impl Hit {
+    /// The line it's on.
+    fn row(self) -> Option<usize> {
+        match self {
+            Hit::Row(n) | Hit::Heart(n) | Hit::Dots(n) | Hit::Drop(n) => Some(n),
+            _ => None,
+        }
+    }
 }
 
 /// What fills the panel below the search box.
-#[derive(Clone, Copy, PartialEq)]
-enum View {
-    Idle,
-    Song,
-    List,
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Page {
+    /// The song playing, or a welcome.
+    Home,
+    Results,
+    /// What comes next.
+    Queue,
+    /// Liked songs and playlists.
+    Library,
+    Songs(Place),
+    /// The playlists, to add a song to one.
+    Choose,
+    /// A playlist gets its name. It's typed in the search box.
+    Name,
     Options,
+}
+
+/// Where songs are kept.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Place {
+    Liked,
+    /// The playlist with this number.
+    Playlist(u32),
+}
+
+/// What the name being typed is for.
+#[derive(Clone)]
+enum Naming {
+    /// A new playlist, perhaps to put a song in.
+    New(Option<Song>),
+    Rename(u32),
+}
+
+/// One line of the page that's open.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Line {
+    /// A song of the page, by its place.
+    Song(usize),
+    /// A song that comes next, by its place.
+    Next(usize),
+    /// A heading above songs in the queue.
+    Head(Why),
+    Liked,
+    Playlist(u32),
+    /// Makes a new playlist.
+    New,
+}
+
+/// A menu over the page.
+struct Menu {
+    about: Topic,
+    items: Vec<Do>,
+    /// The line it belongs to.
+    line: Option<usize>,
+    spot: Rc,
+    /// "Delete" was clicked once.
+    sure: bool,
+}
+
+enum Topic {
+    Song(Song),
+    Playlist(u32),
+}
+
+/// What a menu can do.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Do {
+    PlayNext,
+    Enqueue,
+    AddTo,
+    Like,
+    /// Takes out the queue's entry with this number.
+    Unqueue(u64),
+    /// Takes the song out of this playlist, where it has this place.
+    TakeOut(u32, usize),
+    PlayAll,
+    EnqueueAll,
+    Rename,
+    Delete,
+}
+
+/// A short message at the bottom, that may offer something to click.
+struct Toast {
+    /// Two lines are for trouble.
+    text: String,
+    offer: Option<Offer>,
+    /// How long it stays.
+    ms: u32,
+}
+
+enum Offer {
+    ShowQueue,
+    Undo(Undo),
+}
+
+/// What to put back.
+enum Undo {
+    Queue(Vec<(usize, Entry)>),
+    /// (With the place it had.)
+    Like(usize, Song),
+    TakeOut(u32, usize, Song),
+    Delete(usize, Playlist),
+}
+
+/// A song the user added to the queue, pressed or dragged to another place.
+struct Lift {
+    no: u64,
+    /// How far below the line's top it was pressed.
+    grab: i32,
+    from: i32,
+    /// Where the mouse is now.
+    y: i32,
+    moving: bool,
+}
+
+/// The small covers in lists, by link. Only what's on screen is fetched, and only so many
+/// are kept.
+#[derive(Default)]
+struct Covers {
+    /// With when it was last on screen. None is one that couldn't be had.
+    have: HashMap<String, (Option<Picture>, u64)>,
+    todo: VecDeque<String>,
+    busy: Vec<String>,
+    now: u64,
+}
+
+impl Covers {
+    const KEEP: usize = 150;
+
+    fn get(&self, url: &str) -> Option<&Picture> {
+        self.have.get(url)?.0.as_ref()
+    }
+
+    /// These are on screen now. What's missing of them is next, and the oldest others go.
+    fn want(&mut self, urls: Vec<String>) {
+        self.now += 1;
+        self.todo.clear();
+        for url in urls {
+            match self.have.get_mut(&url) {
+                Some(c) => c.1 = self.now,
+                None if !self.busy.contains(&url) && !self.todo.contains(&url) => self.todo.push_back(url),
+                None => {}
+            }
+        }
+        if self.have.len() > Self::KEEP {
+            let mut seen: Vec<u64> = self.have.values().map(|c| c.1).collect();
+            seen.sort_unstable();
+            let oldest = seen[seen.len() - Self::KEEP];
+            self.have.retain(|_, c| c.1 >= oldest);
+        }
+    }
+
+    /// The next one to fetch, three at a time.
+    fn take(&mut self) -> Option<String> {
+        let url = if self.busy.len() < 3 { self.todo.pop_front()? } else { return None };
+        self.busy.push(url.clone());
+        Some(url)
+    }
+
+    fn arrived(&mut self, url: String, picture: Option<Picture>) {
+        self.busy.retain(|b| *b != url);
+        self.have.insert(url, (picture, self.now));
+    }
+
+    /// Those that couldn't be had may be tried again.
+    fn retry(&mut self) {
+        self.have.retain(|_, c| c.0.is_some());
+    }
 }
 
 /// Where the window goes.
@@ -179,9 +390,11 @@ struct App {
     dpi: i32,
     look: Look,
 
-    right: bool,
-    /// Where the panel's top was put; it moves up from there only to fit the screen.
+    edge: Edge,
+    /// Where the panel was put along the sides and along the top. It only moves from there to
+    /// fit the screen.
     top: i32,
+    left: i32,
     monitor: HMONITOR,
 
     /// Stays open without the mouse on it.
@@ -208,29 +421,45 @@ struct App {
     hidden: bool,
     panel_on: bool,
     tab_on: bool,
-    /// What the tab shows: its light's height and colour.
-    tab_drawn: (i32, u32),
+    /// What the tab shows: where, its light's height, and its colour.
+    tab_drawn: Option<(Rc, i32, u32)>,
 
-    list: Vec<Song>,
-    thumbs: Vec<Option<Picture>>,
-    searching: bool,
-    /// What to say in place of the list: an icon, a line, and a smaller one.
-    note: Option<(&'static str, String, &'static str)>,
-    list_open: bool,
-    options: bool,
-    autostart: bool,
-    /// In pixels, and where it's rolling to.
+    page: Page,
+    /// The pages behind this one, with how far they were scrolled. The song is behind them all.
+    trail: Vec<(Page, f32)>,
+    /// How far the page is scrolled, in pixels, and where it's rolling to.
     scroll: f32,
     scroll_to: f32,
+    /// The line chosen with the arrow keys.
     selected: Option<usize>,
+    covers: Covers,
+    menu: Option<Menu>,
+    toast: Option<Toast>,
+    lift: Option<Lift>,
+    autostart: bool,
+
+    library: Library,
+    /// The song that's being added to a playlist.
+    choosing: Option<Song>,
+    naming: Option<Naming>,
+    /// What was in the search box before a name was typed there.
+    aside: String,
+
+    results: Vec<Song>,
+    searching: bool,
+    /// What to say in place of the results: an icon, a line, and a smaller one.
+    note: Option<(&'static str, String, &'static str)>,
+    /// How far the results were scrolled when they were left.
+    found_at: f32,
     search_no: u64,
 
-    queue: Vec<Song>,
-    at: usize,
+    queue: Queue,
     mix_no: u64,
     mixing: bool,
-    /// The queue ran out: go on as soon as more songs arrive.
+    /// The user wants the next song, but there's none yet: go on as soon as more arrive.
     waiting: bool,
+    /// The last song has ended.
+    over: bool,
 
     play_no: u64,
     device: Option<MixerDeviceSink>,
@@ -255,12 +484,16 @@ struct App {
     hover: Hit,
     drag: Option<Hit>,
     drag_to: f32,
+    /// If the last click is the first half of a double-click, the second half does nothing.
+    once: bool,
 }
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     /// The search box's colour. On its own, because Windows asks for it at any time.
     static FIELD: Cell<(u32, HBRUSH)> = const { Cell::new((0, HBRUSH(std::ptr::null_mut()))) };
+    /// What an empty search box says.
+    static HINT: Cell<&'static str> = const { Cell::new(SEARCH_HINT) };
 }
 
 /// Runs `f` on the app, or does nothing when a Windows call made by the app itself has
@@ -286,8 +519,9 @@ fn spawn(f: impl FnOnce() + Send + 'static) {
 /// The same, for work that uses Windows' picture decoder.
 fn spawn_com(f: impl FnOnce() + Send + 'static) {
     spawn(move || unsafe {
-        if CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() {
-            f();
+        let ready = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        f();
+        if ready {
             CoUninitialize();
         }
     });
@@ -300,6 +534,14 @@ fn cover(url: &str, size: i32) -> Option<Picture> {
         _ => yt::image(url),
     };
     draw::picture(&bytes.ok()?, size).ok()
+}
+
+fn count(songs: usize) -> String {
+    match songs {
+        0 => "No songs yet".into(),
+        1 => "1 song".into(),
+        n => format!("{n} songs"),
+    }
 }
 
 fn clock(secs: u64) -> String {
@@ -332,77 +574,279 @@ impl App {
     }
 
     fn song(&self) -> Option<&Song> {
-        self.queue.get(self.at)
+        self.queue.now()
     }
 
     fn length(&self) -> f32 {
         self.song().map_or(0.0, |s| s.secs as f32)
     }
 
-    // ---- where things are ----
+    // ---- pages ----
 
-    fn view(&self) -> View {
-        if self.options {
-            View::Options
-        } else if self.list_open {
-            View::List
-        } else if self.song().is_some() {
-            View::Song
-        } else {
-            View::Idle
+    /// Opens a page on top of this one.
+    fn open(&mut self, page: Page) {
+        if self.page != page {
+            // (A name that's half typed is nothing to come back to.)
+            if self.page != Page::Name {
+                self.trail.push((self.page, self.scroll_to));
+            }
+            self.turn_to(page, 0.0);
         }
     }
 
-    fn mini(&self) -> bool {
-        self.song().is_some() && self.view() != View::Song
+    fn back(&mut self) {
+        let (page, scroll) = self.trail.pop().unwrap_or((Page::Home, 0.0));
+        self.turn_to(page, scroll);
     }
 
-    /// The part of the panel that results scroll in.
+    /// Opens a page with only the song behind it.
+    fn visit(&mut self, page: Page) {
+        self.trail.clear();
+        self.turn_to(page, 0.0);
+    }
+
+    fn turn_to(&mut self, page: Page, scroll: f32) {
+        if self.page == Page::Results {
+            self.found_at = self.scroll_to;
+        }
+        if self.page == Page::Name && page != Page::Name {
+            // The search box is for searching again.
+            self.naming = None;
+            HINT.set(SEARCH_HINT);
+            let text = std::mem::take(&mut self.aside);
+            self.write(&text);
+        }
+        if page == Page::Queue && self.toast.as_ref().is_some_and(|t| matches!(t.offer, Some(Offer::ShowQueue))) {
+            self.toast = None;
+        }
+        self.page = page;
+        self.selected = None;
+        self.menu = None;
+        self.lift = None;
+        self.covers.retry();
+        self.roll(scroll, true);
+    }
+
+    /// The songs on this page.
+    fn songs(&self) -> &[Song] {
+        match self.page {
+            Page::Results => &self.results,
+            Page::Songs(place) => self.kept(place),
+            _ => &[],
+        }
+    }
+
+    /// The songs kept in a place.
+    fn kept(&self, place: Place) -> &[Song] {
+        match place {
+            Place::Liked => &self.library.liked,
+            Place::Playlist(no) => self.library.playlist(no).map_or(&[], |p| &p.songs),
+        }
+    }
+
+    fn name_of(&self, place: Place) -> String {
+        match place {
+            Place::Liked => "Liked songs".into(),
+            Place::Playlist(no) => self.library.playlist(no).map_or(String::new(), |p| p.name.clone()),
+        }
+    }
+
+    /// A page's title, and a smaller line under it.
+    fn title(&self) -> Option<(String, String)> {
+        match self.page {
+            Page::Queue => Some(("Queue".into(), String::new())),
+            Page::Library => Some(("Library".into(), String::new())),
+            Page::Songs(place) => Some((self.name_of(place), count(self.kept(place).len()))),
+            Page::Choose => Some(("Add to playlist".into(), self.choosing.as_ref().map_or(String::new(), |s| s.title.clone()))),
+            _ => None,
+        }
+    }
+
+    fn lines(&self) -> Vec<Line> {
+        match self.page {
+            Page::Queue => {
+                let (mut lines, mut last) = (vec![], None);
+                for (i, e) in self.queue.next().iter().enumerate() {
+                    if last.replace(e.why) != Some(e.why) {
+                        lines.push(Line::Head(e.why));
+                    }
+                    lines.push(Line::Next(i));
+                }
+                lines
+            }
+            Page::Library | Page::Choose => {
+                let liked = (self.page == Page::Library).then_some(Line::Liked);
+                liked.into_iter().chain(self.library.playlists.iter().map(|p| Line::Playlist(p.no))).chain([Line::New]).collect()
+            }
+            _ => (0..self.songs().len()).map(Line::Song).collect(),
+        }
+    }
+
+    fn height(&self, line: Line) -> i32 {
+        self.px(if matches!(line, Line::Head(_)) { HEADING } else { ROW })
+    }
+
+    /// The song on a line.
+    fn song_on(&self, line: Line) -> Option<&Song> {
+        match line {
+            Line::Song(i) => self.songs().get(i),
+            Line::Next(i) => self.queue.next().get(i).map(|e| &e.song),
+            _ => None,
+        }
+    }
+
+    /// The queue's entry on a line, if the user added it.
+    fn added_on(&self, line: Line) -> Option<&Entry> {
+        let Line::Next(i) = line else { return None };
+        self.queue.next().get(i).filter(|e| e.why == Why::Added)
+    }
+
+    /// The buttons at the end of line `n`, which is at `r`.
+    fn buttons(&self, n: usize, line: Line, r: Rc) -> Vec<(Hit, Rc)> {
+        let spot = |from_end: i32| Rc { x: r.x + r.w - self.px(from_end), w: self.px(32), ..r.middle(self.px(32)) };
+        match line {
+            Line::Head(Why::Added) => vec![(Hit::Empty(n), Rc { x: r.x + r.w - self.px(54), y: r.y + self.px(3), w: self.px(50), h: self.px(24) })],
+            Line::Head(_) => vec![],
+            Line::Playlist(_) if self.page == Page::Library => vec![(Hit::Dots(n), spot(38))],
+            Line::Liked | Line::Playlist(_) | Line::New => vec![],
+            _ if self.added_on(line).is_some() => vec![(Hit::Drop(n), spot(38)), (Hit::Dots(n), spot(70))],
+            Line::Song(_) | Line::Next(_) => {
+                // Hours take more room.
+                let long = self.song_on(line).is_some_and(|s| s.secs >= 3600);
+                vec![(Hit::Dots(n), spot(38)), (Hit::Heart(n), spot(if long { 88 } else { 70 }))]
+            }
+        }
+    }
+
+    /// Every line of the page, with where it is now (which may be off the screen).
+    fn rows(&self) -> Vec<(Line, Rc)> {
+        let r = self.rc(8, 0, WIDTH - 16, 0);
+        let mut y = self.list_area().y - self.scroll.round() as i32;
+        let below = |l| {
+            let r = Rc { y, h: self.height(l), ..r };
+            y += r.h;
+            (l, r)
+        };
+        self.lines().into_iter().map(below).collect()
+    }
+
+    /// The link of the cover a line shows.
+    fn cover_of(&self, line: Line) -> Option<&str> {
+        let song = match line {
+            Line::Playlist(no) => self.library.playlist(no)?.songs.first(),
+            _ => self.song_on(line),
+        };
+        song.map(|s| s.thumb.as_str())
+    }
+
+    /// Fetches the covers that are missing on this page, or will be when it's scrolled a bit.
+    fn fetch_covers(&mut self) {
+        let area = self.list_area();
+        let near = |r: &Rc| r.y + r.h > area.y && r.y < area.y + area.h + self.px(4 * ROW);
+        let urls = self.rows().iter().filter(|(_, r)| near(r)).filter_map(|(l, _)| self.cover_of(*l)).filter(|u| !u.is_empty()).map(str::to_owned).collect();
+        self.covers.want(urls);
+        let (hwnd, size) = (self.hwnd.0 as isize, self.px(THUMB));
+        while let Some(url) = self.covers.take() {
+            spawn_com(move || {
+                let p = cover(&url, size);
+                post(hwnd, Event::Thumb(url, p));
+            });
+        }
+    }
+
+    // ---- where things are ----
+
+    /// The song that's playing fills the panel, rather than a line at its bottom.
+    fn on_song(&self) -> bool {
+        self.page == Page::Home && self.song().is_some()
+    }
+
+    fn mini(&self) -> bool {
+        self.page != Page::Home && self.song().is_some()
+    }
+
+    /// The part of the panel that lists scroll in.
     fn list_area(&self) -> Rc {
+        let top = LIST + if self.title().is_some() { HEAD } else { 0 };
         let bottom = HEIGHT - if self.mini() { MINI + 14 } else { 8 };
-        self.rc(0, LIST, WIDTH, bottom - LIST)
+        self.rc(0, top, WIDTH, bottom - top)
     }
 
     fn scroll_end(&self) -> f32 {
-        (self.list.len() as i32 * self.px(ROW) - self.list_area().h).max(0) as f32
+        let all: i32 = self.lines().into_iter().map(|l| self.height(l)).sum();
+        (all - self.list_area().h).max(0) as f32
     }
 
+    /// Where a control is. (For lines, see `rows`.)
     fn place(&self, hit: Hit) -> Rc {
-        let view = self.view();
-        let song = view == View::Song;
+        let song = self.on_song();
         let y = HEIGHT - MINI - 8;
         match hit {
             Hit::Field => self.rc(12, 12, WIDTH - 24 - 68, 36),
-            Hit::Clear if self.list_open || self.has_text() => self.rc(12 + WIDTH - 24 - 68 - 32, 14, 30, 32),
-            Hit::Pin => self.rc(WIDTH - 12 - 64, 14, 32, 32),
+            Hit::Clear if matches!(self.page, Page::Results | Page::Name) || self.has_text() => self.rc(12 + WIDTH - 24 - 68 - 32, 14, 30, 32),
+            Hit::Library => self.rc(WIDTH - 12 - 64, 14, 32, 32),
             Hit::More => self.rc(WIDTH - 12 - 32, 14, 32, 32),
             Hit::Bar if song => self.rc(24, 316, WIDTH - 48, 16),
             Hit::Prev if song => self.rc(WIDTH / 2 - 24 - 18 - 40, 348, 40, 40),
             Hit::Play if song => self.rc(WIDTH / 2 - 24, 344, 48, 48),
             Hit::Next if song => self.rc(WIDTH / 2 + 24 + 18, 348, 40, 40),
             Hit::Mute if song => self.rc(48, 395, 28, 26),
-            Hit::Volume if song => self.rc(82, 398, WIDTH - 82 - 56, 20),
+            Hit::Volume if song => self.rc(82, 398, WIDTH - 82 - 82, 20),
+            Hit::AddTo if song => self.rc(WIDTH - 48 - 28, 394, 28, 28),
+            Hit::Like if song => self.rc(24, 350, 36, 36),
+            Hit::Queue if song => self.rc(WIDTH - 24 - 36, 350, 36, 36),
+            Hit::Back if self.title().is_some() => self.rc(10, 56, 32, 32),
+            Hit::About if matches!(self.page, Page::Songs(Place::Playlist(_))) => self.rc(WIDTH - 12 - 32, 56, 32, 32),
+            Hit::PlayAll if matches!(self.page, Page::Songs(_)) && !self.songs().is_empty() => {
+                let from_end = if self.page == Page::Songs(Place::Liked) { 32 } else { 64 };
+                self.rc(WIDTH - 12 - from_end, 56, 32, 32)
+            }
             Hit::Play if self.mini() => self.rc(WIDTH - 90, y + 11, 34, 34),
             Hit::Next if self.mini() => self.rc(WIDTH - 54, y + 11, 34, 34),
             Hit::Mini if self.mini() => self.rc(8, y, WIDTH - 16, MINI),
-            Hit::Row(i) if view == View::List && i < self.list.len() => {
-                let r = self.rc(8, 0, WIDTH - 16, ROW);
-                Rc { y: self.list_area().y + i as i32 * self.px(ROW) - self.scroll.round() as i32, h: self.px(ROW), ..r }
+            Hit::Toast if self.toast.is_some() => {
+                let bottom = if song { 64 + ART - 10 } else { HEIGHT - if self.mini() { MINI + 16 } else { 10 } };
+                let h = if self.toast.as_ref().is_some_and(|t| t.text.contains('\n')) { 54 } else { 36 };
+                self.rc(16, bottom - h, WIDTH - 32, h)
             }
-            Hit::Choice(i) if view == View::Options => self.rc(8, LIST + 4 + i as i32 * OPTION, WIDTH - 16, OPTION),
+            Hit::Item(i) => self.menu.as_ref().map_or(Rc::default(), |m| Rc { x: m.spot.x, y: m.spot.y + self.px(6) + i as i32 * self.px(ITEM), w: m.spot.w, h: self.px(ITEM) }),
+            Hit::Choice(i) if self.page == Page::Options && i != POSITION => self.option(i),
+            Hit::Dock(edge) if self.page == Page::Options => {
+                let (r, w, h) = (self.option(POSITION), self.px(46), self.px(28));
+                let from_end = match edge {
+                    Edge::Left => 3,
+                    Edge::Top => 2,
+                    Edge::Right => 1,
+                };
+                Rc { x: r.x + r.w - self.px(10) - from_end * w, y: r.y + (r.h - h) / 2, w, h }
+            }
             _ => Rc::default(),
         }
     }
 
+    /// A line of the options.
+    fn option(&self, i: usize) -> Rc {
+        self.rc(8, LIST + 4 + i as i32 * OPTION, WIDTH - 16, OPTION)
+    }
+
     fn hit(&self, x: i32, y: i32) -> Hit {
         use Hit::*;
-        let rows = if self.list_area().has(x, y) { self.list.len() } else { 0 };
-        [Clear, Field, Pin, More, Prev, Play, Next, Bar, Mute, Volume, Mini]
-            .into_iter()
-            .chain((0..4).map(Choice))
-            .chain((0..rows).map(Row))
-            .find(|&h| self.place(h).has(x, y))
-            .unwrap_or(Nothing)
+        if let Some(m) = &self.menu {
+            return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
+        }
+        let controls = [Toast, Clear, Field, Library, More, Back, PlayAll, About, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, Mini];
+        if let Some(h) = controls.into_iter().chain([Edge::Left, Edge::Top, Edge::Right].map(Dock)).chain((0..4).map(Choice)).find(|&h| self.place(h).has(x, y)) {
+            return h;
+        }
+        if !self.list_area().has(x, y) {
+            return Nothing;
+        }
+        let Some((n, (line, r))) = self.rows().into_iter().enumerate().find(|(_, (_, r))| r.has(x, y)) else { return Nothing };
+        match self.buttons(n, line, r).into_iter().find(|(_, r)| r.has(x, y)) {
+            Some((button, _)) => button,
+            None if matches!(line, Line::Head(_)) => Nothing,
+            None => Row(n),
+        }
     }
 
     fn work(&mut self) -> RECT {
@@ -416,30 +860,39 @@ impl App {
         info.rcWork
     }
 
+    /// The panel's place in the middle of the screen.
+    fn middle(&mut self) -> (i32, i32) {
+        let work = self.work();
+        ((work.left + work.right - self.px(WIDTH)) / 2, (work.top + work.bottom - self.px(HEIGHT)) / 2)
+    }
+
     fn spots(&mut self) -> Spots {
         let work = self.work();
         let (w, h, gap) = (self.px(WIDTH), self.px(HEIGHT), self.px(GAP));
+        let (long, thin) = (self.px(TAB_H), self.px(TAB_W));
         let y = self.top.min(work.bottom - h - gap).max(work.top + gap);
-        let x = if self.right { work.right - w - gap } else { work.left + gap };
-        let past = if self.right { work.right + 1 } else { work.left - 2 };
-        let fade = unsafe { !MonitorFromPoint(POINT { x: past, y: y + h / 2 }, MONITOR_DEFAULTTONULL).is_invalid() };
-        let far = if fade { gap } else { w + gap };
-        let (tw, th) = (self.px(TAB_W), self.px(TAB_H));
-        Spots {
-            home: (x, y),
-            away: (if self.right { x + far } else { x - far }, y),
-            size: (w, h),
-            tab: Rc { x: if self.right { work.right - tw } else { work.left }, y: y + (h - th) / 2, w: tw, h: th },
-            fade,
-        }
+        let at_side = |x: i32| Rc { x, y: y + (h - long) / 2, w: thin, h: long };
+        // Where it goes, just past the edge there, which way is out, and the tab.
+        let (home, past, out, tab) = match self.edge {
+            Edge::Left => ((work.left + gap, y), (work.left - 2, y + h / 2), (-1, 0), at_side(work.left)),
+            Edge::Right => ((work.right - w - gap, y), (work.right + 1, y + h / 2), (1, 0), at_side(work.right - thin)),
+            Edge::Top => {
+                let x = self.left.min(work.right - w - gap).max(work.left + gap);
+                let tab = Rc { x: x + (w - long) / 2, y: work.top, w: long, h: self.px(TAB_FLAT) };
+                ((x, work.top + gap), (x + w / 2, work.top - 2), (0, -1), tab)
+            }
+        };
+        let fade = unsafe { !MonitorFromPoint(POINT { x: past.0, y: past.1 }, MONITOR_DEFAULTTONULL).is_invalid() };
+        let far = |size: i32| if fade { gap } else { size + gap };
+        Spots { home, away: (home.0 + out.0 * far(w), home.1 + out.1 * far(h)), size: (w, h), tab, fade }
     }
 
     // ---- coming and going ----
 
-    /// Sizes and places everything again. A slide in progress goes on.
+    /// Sizes and places everything again. A slide in progress goes on, and so does a drag.
     fn fit(&mut self) {
         let s = self.spots();
-        if self.glide.is_none() {
+        if self.glide.is_none() && !self.moving {
             self.xy = if self.open { s.home } else { s.away };
         }
         unsafe {
@@ -448,7 +901,7 @@ impl App {
             let line = self.px(18);
             _ = SetWindowPos(self.edit, None, f.x + self.px(36), f.y + (f.h - line) / 2, f.w - self.px(36 + 34), line, SWP_NOACTIVATE | SWP_NOZORDER);
         }
-        self.tab_drawn.0 = -1;
+        self.tab_drawn = None;
         self.sync();
         self.draw_tab();
         self.redraw();
@@ -497,6 +950,9 @@ impl App {
         if !self.open {
             self.open = true;
             self.slide();
+            if let Some(t) = &self.toast {
+                unsafe { SetTimer(Some(self.hwnd), TOAST, t.ms, None) };
+            }
         }
         self.guard();
     }
@@ -546,7 +1002,21 @@ impl App {
     }
 
     fn busy(&self) -> bool {
-        self.glide.is_some() || self.scroll != self.scroll_to
+        self.glide.is_some() || self.scroll != self.scroll_to || self.pull() != 0
+    }
+
+    /// Which way the list scrolls, if a song is dragged to the end of what's visible.
+    fn pull(&self) -> i32 {
+        let Some(l) = self.lift.as_ref().filter(|l| l.moving) else { return 0 };
+        let (area, near) = (self.list_area(), self.px(6));
+        let (top, bottom) = (l.y - l.grab, l.y - l.grab + self.px(ROW));
+        // Only as far as the user's own songs go, because it can't be put anywhere else.
+        let mine: Vec<Rc> = self.rows().into_iter().filter(|(line, _)| self.added_on(*line).is_some()).map(|(_, r)| r).collect();
+        match (mine.first(), mine.last()) {
+            (Some(r), _) if top < area.y + near && r.y < area.y => -1,
+            (_, Some(r)) if bottom > area.y + area.h - near && r.y + r.h > area.y + area.h => 1,
+            _ => 0,
+        }
     }
 
     /// The next frame of whatever is moving.
@@ -565,11 +1035,14 @@ impl App {
             }
             if t >= 1.0 {
                 self.glide = None;
-                if !self.open && self.song().is_some() {
+                if !self.open {
+                    self.menu = None;
                     // Next time, start from the song playing.
-                    self.list_open = false;
-                    self.options = false;
-                    self.selected = None;
+                    if self.song().is_some() {
+                        self.visit(Page::Home);
+                    } else if self.page == Page::Name {
+                        self.back();
+                    }
                 }
                 self.sync();
             }
@@ -580,6 +1053,11 @@ impl App {
                 self.scroll = self.scroll_to;
             }
             self.redraw();
+        }
+        let pull = self.pull();
+        if pull != 0 {
+            self.roll(self.scroll + (pull * self.px(5)) as f32, true);
+            self.carry(self.lift.as_ref().map_or(0, |l| l.y));
         }
     }
 
@@ -603,9 +1081,9 @@ impl App {
             if front != self.hwnd && !front.is_invalid() {
                 self.before = front;
             }
-            front == self.hwnd && GetFocus() == self.edit && self.typed.is_some_and(|t| t.elapsed() < TYPING)
+            front == self.hwnd && GetFocus() == self.edit && (self.page == Page::Name || self.typed.is_some_and(|t| t.elapsed() < TYPING))
         };
-        let busy = typing || self.moving || self.drag.is_some() || self.hidden;
+        let busy = typing || self.moving || self.drag.is_some() || self.lift.is_some() || self.hidden;
         if self.watch.leave(zone.has(p.x, p.y), busy, Instant::now()) {
             self.conceal();
         }
@@ -615,7 +1093,8 @@ impl App {
     fn near_tab(&mut self) {
         if !self.peeking {
             self.peeking = true;
-            unsafe { SetTimer(Some(self.hwnd), PEEK, DWELL, None) };
+            let rest = if self.edge == Edge::Top { DWELL_TOP } else { DWELL };
+            unsafe { SetTimer(Some(self.hwnd), PEEK, rest, None) };
         }
     }
 
@@ -632,16 +1111,16 @@ impl App {
     fn draw_tab(&mut self) {
         let color = if self.song().is_none() { 0x8a8b95 } else if self.paused { draw::mix(0x5b5c66, self.look.accent, 0.55) } else { self.look.accent };
         let done = if self.song().is_none() { 0.0 } else { self.progress() };
-        let new = ((done * self.px(TAB_H) as f32) as i32, color);
+        let r = self.spots().tab;
+        let new = Some((r, (done * self.px(TAB_H) as f32) as i32, color));
         if !self.tab_on || new == self.tab_drawn {
             return;
         }
         self.tab_drawn = new;
-        let r = self.spots().tab;
         unsafe {
             let dc = GetDC(None);
             if let Ok(mut c) = Canvas::new(dc, r.w, r.h) {
-                c.show_tab(self.tab, (r.x, r.y), self.right, done, color);
+                c.show_tab(self.tab, (r.x, r.y), self.edge, done, color);
             }
             ReleaseDC(None, dc);
         }
@@ -672,6 +1151,15 @@ impl App {
         String::from_utf16_lossy(&s[..n as usize]).trim().to_owned()
     }
 
+    /// Puts text in the search box, chosen so that typing replaces it.
+    fn write(&self, text: &str) {
+        unsafe {
+            _ = SetWindowTextW(self.edit, PCWSTR(wide(text).as_ptr()));
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+            _ = InvalidateRect(Some(self.edit), None, true);
+        }
+    }
+
     fn has_text(&self) -> bool {
         unsafe { GetWindowTextLengthW(self.edit) > 0 }
     }
@@ -679,41 +1167,15 @@ impl App {
     fn search(&mut self) {
         let q = self.query();
         self.search_no += 1;
-        LATEST.store(self.search_no, Ordering::Relaxed);
-        if q.is_empty() {
-            return self.close_list();
-        }
-        self.list.clear();
-        self.thumbs.clear();
+        self.results.clear();
         self.note = None;
-        self.searching = true;
-        self.options = false;
-        self.list_open = true;
-        self.roll(0.0, true);
-        self.selected = None;
-        self.redraw();
+        self.searching = !q.is_empty();
+        if q.is_empty() {
+            return if self.page == Page::Results { self.visit(Page::Home) };
+        }
+        self.visit(Page::Results);
         let (hwnd, no) = (self.hwnd.0 as isize, self.search_no);
         spawn(move || post(hwnd, Event::Found(no, yt::search(&q))));
-    }
-
-    /// Fetches the pictures of the results, two at a time from the top.
-    fn load_thumbs(&mut self) {
-        self.thumbs = self.list.iter().map(|_| None).collect();
-        let (hwnd, no, size) = (self.hwnd.0 as isize, self.search_no, self.px(THUMB));
-        let links: Arc<Vec<String>> = Arc::new(self.list.iter().map(|s| s.thumb.clone()).collect());
-        for first in 0..2 {
-            let links = links.clone();
-            spawn_com(move || {
-                for (i, url) in links.iter().enumerate().skip(first).step_by(2) {
-                    if LATEST.load(Ordering::Relaxed) != no {
-                        return;
-                    }
-                    if let Some(p) = cover(url, size) {
-                        post(hwnd, Event::Thumb(no, i, p));
-                    }
-                }
-            });
-        }
     }
 
     fn roll(&mut self, to: f32, now: bool) {
@@ -724,19 +1186,19 @@ impl App {
         self.redraw();
     }
 
-    fn close_list(&mut self) {
-        self.list_open = false;
-        self.selected = None;
-        self.redraw();
-    }
-
     /// The search box was clicked: show the last results again.
     fn open_list(&mut self) {
         self.typed = Some(Instant::now());
-        self.options = false;
-        if !self.list_open && !self.list.is_empty() {
-            self.list_open = true;
-            self.roll(self.scroll, true);
+        if self.page == Page::Name {
+            return;
+        }
+        if self.page == Page::Options {
+            self.back();
+        }
+        if self.page != Page::Results && !self.results.is_empty() {
+            let at = self.found_at;
+            self.visit(Page::Results);
+            self.roll(at, true);
         }
         self.redraw();
     }
@@ -750,31 +1212,211 @@ impl App {
         self.player = None;
     }
 
-    /// Plays a song from the results, with similar songs after it.
+    /// Plays a song of this page. In a playlist the rest of it follows, and otherwise
+    /// similar songs.
     fn pick(&mut self, i: usize) {
-        let Some(song) = self.list.get(i).cloned() else { return };
+        if let Page::Songs(place) = self.page {
+            return self.play_kept(place, i, false);
+        }
+        let Some(song) = self.songs().get(i).cloned() else { return };
+        self.visit(Page::Home);
+        self.play_now(song, &[], "", false);
+    }
+
+    /// Plays what's kept in a place, starting with song `i`. With `auto`, songs that won't
+    /// play are skipped from the start.
+    fn play_kept(&mut self, place: Place, i: usize, auto: bool) {
+        let songs = self.kept(place).get(i..).unwrap_or_default().to_vec();
+        if let Some((song, then)) = songs.split_first() {
+            self.play_now(song.clone(), then, &self.name_of(place), auto);
+        }
+    }
+
+    fn play_now(&mut self, song: Song, then: &[Song], from: &str, auto: bool) {
         self.mix_no += 1;
         self.mixing = false;
-        self.queue = vec![song];
-        self.at = 0;
         self.fails = 0;
-        self.list_open = false;
-        self.selected = None;
+        let id = song.id.clone();
+        self.queue.play(song, then, from);
+        if then.is_empty() {
+            self.mix(id);
+        }
         // Long enough to see the song start, when it was picked without the mouse.
         self.hold(2500);
-        self.start(false);
-        self.mix();
+        self.start(auto);
         // Leaves the search box, so that clicking it again brings the results back.
         unsafe { _ = SetFocus(Some(self.hwnd)) };
     }
 
-    /// Adds songs like the last one to the end of the queue.
-    fn mix(&mut self) {
-        let Some(last) = self.queue.last().filter(|_| !self.mixing) else { return };
-        self.mixing = true;
-        let (hwnd, no, id) = (self.hwnd.0 as isize, self.mix_no, last.id.clone());
-        spawn(move || post(hwnd, Event::Similar(no, yt::radio(&id).unwrap_or_default())));
+    /// Adds songs like `id` to the end of the queue.
+    fn mix(&mut self, id: String) {
+        if !std::mem::replace(&mut self.mixing, true) {
+            let (hwnd, no) = (self.hwnd.0 as isize, self.mix_no);
+            spawn(move || post(hwnd, Event::Similar(no, yt::radio(&id).unwrap_or_default())));
+        }
     }
+
+    /// Makes sure there's something to play later on.
+    fn refill(&mut self) {
+        if self.queue.next().len() < 3
+            && let Some(last) = self.queue.last().map(|s| s.id.clone())
+        {
+            self.mix(last);
+        }
+    }
+
+    /// Plays a song from further on in the queue now.
+    fn jump(&mut self, no: u64) {
+        if self.queue.jump(no) {
+            self.fails = 0;
+            self.start(false);
+        }
+    }
+
+    /// Adds songs to the queue for the user: next, or after the others they added.
+    fn enqueue(&mut self, songs: Vec<Song>, first: bool) {
+        let idle = self.song().is_none();
+        let many = songs.len();
+        for s in songs {
+            self.queue.add(s, first);
+        }
+        if idle {
+            self.start(many > 1);
+        } else if self.over {
+            self.go(1, true);
+        } else {
+            let text = if first { "Plays next".into() } else if many == 1 { "Added to your queue".into() } else { format!("{many} songs added to your queue") };
+            self.tell(text, (self.page != Page::Queue).then_some(Offer::ShowQueue));
+        }
+        self.redraw();
+    }
+
+    /// Shows a message for a while.
+    fn tell(&mut self, text: String, offer: Option<Offer>) {
+        let ms = if text.contains('\n') { 10_000 } else if offer.is_some() { 6000 } else { 2500 };
+        self.toast = Some(Toast { text, offer, ms });
+        unsafe { SetTimer(Some(self.hwnd), TOAST, ms, None) };
+        self.redraw();
+    }
+
+    /// The message goes, unless it's about trouble and the panel was closed all the time.
+    fn hush(&mut self) {
+        if self.panel_on || self.toast.as_ref().is_none_or(|t| !t.text.contains('\n')) {
+            unsafe { _ = KillTimer(Some(self.hwnd), TOAST) };
+            self.toast = None;
+            self.redraw();
+        }
+    }
+
+    fn take_offer(&mut self) {
+        match self.toast.take().and_then(|t| t.offer) {
+            Some(Offer::ShowQueue) => self.open(Page::Queue),
+            Some(Offer::Undo(Undo::Queue(gone))) => self.queue.restore(gone),
+            Some(Offer::Undo(Undo::Like(i, song))) => {
+                library::put_back(&mut self.library.liked, i, song);
+                self.keep();
+            }
+            Some(Offer::Undo(Undo::TakeOut(no, i, song))) => {
+                if let Some(p) = self.library.playlist_mut(no) {
+                    library::put_back(&mut p.songs, i, song);
+                }
+                self.keep();
+            }
+            Some(Offer::Undo(Undo::Delete(i, playlist))) => {
+                self.library.restore(i, playlist);
+                self.keep();
+            }
+            None => {}
+        }
+        self.redraw();
+    }
+
+    // ---- liked songs and playlists ----
+
+    /// Saves the library after a change.
+    fn keep(&mut self) {
+        let hwnd = self.hwnd.0 as isize;
+        self.library.save(move |done| {
+            if !done {
+                post(hwnd, Event::Unsaved);
+            }
+        });
+        self.roll(self.scroll_to, false);
+    }
+
+    /// Likes a song, or stops liking it.
+    fn like(&mut self, song: Song) {
+        // (On the page of liked songs it's gone at once, perhaps by mistake.)
+        if let Some(i) = self.library.like(&song)
+            && self.page == Page::Songs(Place::Liked)
+        {
+            self.tell("Removed from liked songs".into(), Some(Offer::Undo(Undo::Like(i, song))));
+        }
+        self.keep();
+    }
+
+    /// Asks which playlist a song should go to.
+    fn ask_playlist(&mut self, song: Song) {
+        self.choosing = Some(song);
+        self.open(Page::Choose);
+    }
+
+    fn add_to(&mut self, no: u32) {
+        let Some(song) = self.choosing.clone() else { return };
+        let new = self.library.add(no, song);
+        let name = self.name_of(Place::Playlist(no));
+        self.back();
+        self.tell(if new { format!("Added to {name}") } else { format!("Already in {name}") }, None);
+        if new {
+            self.keep();
+        }
+    }
+
+    /// Asks for a playlist's name, which is typed in the search box.
+    fn ask_name(&mut self, what: Naming) {
+        self.open(Page::Name);
+        self.aside = self.query();
+        HINT.set("Name of the playlist");
+        self.write(&match what {
+            Naming::Rename(no) => self.name_of(Place::Playlist(no)),
+            Naming::New(_) => String::new(),
+        });
+        self.naming = Some(what);
+        unsafe { _ = SetFocus(Some(self.edit)) };
+    }
+
+    /// The name is typed.
+    fn name(&mut self) {
+        let name = self.query();
+        let what = self.naming.take();
+        self.back();
+        match what {
+            Some(Naming::New(None)) => {
+                let no = self.library.create(&name);
+                self.open(Page::Songs(Place::Playlist(no)));
+            }
+            Some(Naming::New(Some(_))) => {
+                let no = self.library.create(&name);
+                self.add_to(no);
+            }
+            Some(Naming::Rename(no)) if !name.is_empty() => self.library.rename(no, &name),
+            _ => return,
+        }
+        self.keep();
+        unsafe { _ = SetFocus(Some(self.hwnd)) };
+    }
+
+    fn delete(&mut self, no: u32) {
+        if self.page == Page::Songs(Place::Playlist(no)) {
+            self.back();
+        }
+        if let Some((i, playlist)) = self.library.delete(no) {
+            self.tell(format!("{} is deleted", playlist.name), Some(Offer::Undo(Undo::Delete(i, playlist))));
+            self.keep();
+        }
+    }
+
+    // ---- the song that plays ----
 
     /// Starts the queue's current song from its beginning.
     fn start(&mut self, auto: bool) {
@@ -797,9 +1439,9 @@ impl App {
         unsafe { _ = SetWindowTextW(self.hwnd, PCWSTR(wide(&format!("{} – {}", song.title, song.artist)).as_ptr())) };
         self.fetch_art();
         self.load(Duration::ZERO);
-        if self.at + 3 >= self.queue.len() && auto {
-            self.mix();
-        }
+        self.refill();
+        // The queue has moved on, if that's what is on screen.
+        self.roll(self.scroll_to, false);
     }
 
     /// Gets the current song's cover, unless it's here already. The colours stay until then.
@@ -822,6 +1464,7 @@ impl App {
         let Some(id) = self.song().map(|s| s.id.clone()) else { return };
         self.play_no += 1;
         self.loading = true;
+        self.over = false;
         let (hwnd, no, id, buf) = (self.hwnd.0 as isize, self.play_no, id, self.buf.clone());
         spawn(move || {
             let got = buf.map_or_else(|| Buf::open(&id), Ok).and_then(|b| match b.source(at) {
@@ -880,7 +1523,7 @@ impl App {
         self.paused = true;
         self.trouble = why;
         // One bad song is skipped; without internet they would all be.
-        if self.auto && !offline && self.fails < 4 && self.at + 1 < self.queue.len() {
+        if self.auto && !offline && self.fails < 4 && !self.queue.next().is_empty() {
             return self.go(1, true);
         }
         self.redraw();
@@ -899,25 +1542,23 @@ impl App {
     }
 
     fn go(&mut self, by: isize, auto: bool) {
-        if by < 0 && (self.pos.as_secs() >= 4 || self.at == 0) {
+        if by < 0 && (self.pos.as_secs() >= 4 || self.queue.first()) {
             return self.seek(0.0);
         }
-        let to = self.at.saturating_add_signed(by);
-        if to < self.queue.len() {
-            self.at = to;
-            self.start(auto || by > 0);
-        } else {
-            // Nothing left: keep playing if the user skipped, and go on when more arrives.
-            self.waiting = true;
-            if auto {
-                self.silence();
-                self.paused = true;
-                self.base = Duration::ZERO;
-                self.pos = Duration::ZERO;
-            }
-            self.mix();
-            self.redraw();
+        if self.queue.step(by) {
+            return self.start(auto || by > 0);
         }
+        // Nothing left: keep playing if the user skipped, and go on when more arrives.
+        self.waiting = true;
+        if auto {
+            self.silence();
+            self.over = true;
+            self.paused = true;
+            self.base = Duration::ZERO;
+            self.pos = Duration::ZERO;
+        }
+        self.refill();
+        self.redraw();
     }
 
     fn seek(&mut self, secs: f32) {
@@ -991,9 +1632,9 @@ impl App {
         }
         // Fetch the next song early, so it starts without a gap and Next is quick.
         if (self.pos.as_secs() >= 10 || self.length() - self.pos.as_secs_f32() < 20.0)
-            && let Some(next) = self.queue.get(self.at + 1).filter(|n| n.id != self.asked_ahead)
+            && let Some(next) = self.queue.next().first().filter(|n| n.song.id != self.asked_ahead)
         {
-            let (hwnd, id) = (self.hwnd.0 as isize, next.id.clone());
+            let (hwnd, id) = (self.hwnd.0 as isize, next.song.id.clone());
             self.asked_ahead = id.clone();
             spawn(move || {
                 if let Ok(b) = Buf::open(&id) {
@@ -1030,26 +1671,27 @@ impl App {
                 self.typed = Some(Instant::now());
                 match r {
                     Ok(l) if l.is_empty() => self.note = Some(("\u{e721}", "No songs found".into(), "Check the spelling, or try the artist")),
-                    Ok(l) => {
-                        self.list = l;
-                        self.load_thumbs();
-                    }
+                    Ok(l) => self.results = l,
                     Err(e) => self.note = Some(("\u{e7ba}", say(&e), "Press Enter to try again")),
                 }
-                self.roll(0.0, true);
+                self.found_at = 0.0;
+                self.redraw();
             }
-            Event::Thumb(no, i, p) if no == self.search_no => {
-                if let Some(t) = self.thumbs.get_mut(i) {
-                    *t = Some(p);
-                    self.redraw();
+            Event::Thumb(url, picture) => {
+                // (One asked for before the display scaling changed has the wrong size.)
+                if picture.as_ref().is_none_or(|p| p.size == self.px(THUMB)) {
+                    self.covers.arrived(url, picture);
+                } else {
+                    self.covers.busy.retain(|b| *b != url);
                 }
+                self.redraw();
             }
             Event::Ready(no, at, Ok((buf, source))) if no == self.play_no => self.ready(at, buf, source),
             Event::Ready(no, _, Err(e)) if no == self.play_no => self.failed(say(&e), offline(&e)),
             // An answer that came too late: stop its download, unless it's the song playing.
             Event::Ready(_, _, Ok((buf, _))) if self.buf.as_ref().is_none_or(|b| !Arc::ptr_eq(b, &buf)) => buf.cancel(),
             Event::Ahead(id, buf) => {
-                if self.queue.get(self.at + 1).is_some_and(|n| n.id == id) {
+                if self.queue.next().first().is_some_and(|n| n.song.id == id) {
                     if let Some((_, old)) = self.ahead.replace((id, buf)) {
                         old.cancel();
                     }
@@ -1059,12 +1701,9 @@ impl App {
             }
             Event::Similar(no, songs) if no == self.mix_no => {
                 self.mixing = false;
-                for s in songs {
-                    if !self.queue.iter().any(|q| q.id == s.id || (q.title == s.title && q.artist == s.artist)) {
-                        self.queue.push(s);
-                    }
-                }
-                if std::mem::take(&mut self.waiting) && self.at + 1 < self.queue.len() {
+                self.queue.extend(songs);
+                self.redraw();
+                if (std::mem::take(&mut self.waiting) || self.over) && !self.queue.next().is_empty() {
                     self.go(1, true);
                 }
             }
@@ -1075,6 +1714,8 @@ impl App {
             }
             Event::Ended(no) if no == self.play_no => self.ended(),
             Event::AudioLost => self.audio_lost(),
+            Event::Unsaved if self.library.locked() => self.tell(library::LOCKED.into(), None),
+            Event::Unsaved => self.tell("Couldn't save your library\nIt tries again with your next change".into(), None),
             _ => {}
         }
     }
@@ -1088,25 +1729,69 @@ impl App {
 
     fn mouse_down(&mut self, x: i32, y: i32) {
         self.watch.hold = None;
-        match self.hit(x, y) {
+        let hit = self.hit(x, y);
+        self.click(hit, x, y);
+        if self.drag.is_none() {
+            self.hover = self.hit(x, y);
+        }
+        // The second click counts too on buttons like Next, unless it would land on something
+        // else than the first.
+        self.once = matches!(hit, Hit::Row(_) | Hit::Item(_) | Hit::Heart(_) | Hit::Like) || self.hit(x, y) != hit;
+    }
+
+    fn click(&mut self, hit: Hit, x: i32, y: i32) {
+        // Anywhere else, a click only closes the menu.
+        if let Some(menu) = self.menu.take() {
+            if let Hit::Item(i) = hit {
+                self.act(menu, i);
+            }
+            return self.redraw();
+        }
+        match hit {
             Hit::Field => {
                 self.open_list();
                 unsafe { _ = SetFocus(Some(self.edit)) };
             }
+            Hit::Clear if self.page == Page::Name => self.back(),
             Hit::Clear => {
-                self.close_list();
+                if self.page == Page::Results {
+                    self.visit(Page::Home);
+                }
                 self.typed = Some(Instant::now());
                 unsafe {
                     _ = SetWindowTextW(self.edit, w!(""));
                     _ = SetFocus(Some(self.edit));
                 }
             }
-            Hit::Pin => self.pin(),
-            Hit::More => self.show_options(!self.options),
-            Hit::Mini => {
-                self.options = false;
-                self.close_list();
+            Hit::Library => self.visit(if self.page == Page::Library { Page::Home } else { Page::Library }),
+            Hit::Like => {
+                if let Some(s) = self.song().cloned() {
+                    self.like(s);
+                }
             }
+            Hit::AddTo => {
+                if let Some(s) = self.song().cloned() {
+                    self.ask_playlist(s);
+                }
+            }
+            Hit::PlayAll => {
+                if let Page::Songs(place) = self.page {
+                    self.play_kept(place, 0, true);
+                }
+            }
+            Hit::About => {
+                if let Page::Songs(Place::Playlist(no)) = self.page {
+                    let items = self.playlist_items(no, false);
+                    self.show_menu(Topic::Playlist(no), items, None, self.place(Hit::About), true);
+                }
+            }
+            Hit::Heart(n) => {
+                if let Some(s) = self.lines().get(n).and_then(|l| self.song_on(*l)).cloned() {
+                    self.like(s);
+                }
+            }
+            Hit::More => self.show_options(self.page != Page::Options),
+            Hit::Mini => self.visit(Page::Home),
             Hit::Prev => self.go(-1, false),
             Hit::Next => self.go(1, false),
             Hit::Play => self.toggle(),
@@ -1114,14 +1799,174 @@ impl App {
                 self.muted = !self.muted;
                 self.apply_volume();
             }
-            Hit::Row(i) => self.pick(i),
-            Hit::Choice(i) => self.choose(i),
-            h @ (Hit::Bar | Hit::Volume) => {
-                self.drag = Some(h);
-                unsafe { SetCapture(self.hwnd) };
-                self.drag(h, x);
+            Hit::Queue => self.open(Page::Queue),
+            Hit::Back => self.back(),
+            Hit::Toast => self.take_offer(),
+            // The user's own songs in the queue can be dragged, so a click only counts when
+            // the button comes up.
+            Hit::Row(n) => match self.rows().get(n).and_then(|&(line, r)| Some((self.added_on(line)?.no, r))) {
+                Some((no, r)) => {
+                    self.lift = Some(Lift { no, grab: y - r.y, from: y, y, moving: false });
+                    unsafe { SetCapture(self.hwnd) };
+                }
+                None => self.press(n),
+            },
+            Hit::Dots(n) => {
+                let r = self.rows().get(n).and_then(|&(line, r)| self.buttons(n, line, r).into_iter().find(|b| b.0 == hit));
+                self.open_menu(n, r.map_or(Rc::default(), |b| b.1), true);
             }
-            Hit::Nothing => {}
+            Hit::Drop(n) => {
+                if let Some(no) = self.lines().get(n).and_then(|l| self.added_on(*l)).map(|e| e.no) {
+                    self.unqueue(no);
+                }
+            }
+            Hit::Empty(_) => {
+                let gone = self.queue.clear();
+                self.unqueued(gone);
+            }
+            Hit::Choice(i) => self.choose(i),
+            Hit::Dock(edge) => self.dock(edge),
+            Hit::Bar | Hit::Volume => {
+                self.drag = Some(hit);
+                unsafe { SetCapture(self.hwnd) };
+                self.drag(hit, x);
+            }
+            Hit::Nothing | Hit::Item(_) | Hit::Shade => {}
+        }
+    }
+
+    /// A line was clicked, or chosen with the keyboard.
+    fn press(&mut self, n: usize) {
+        match self.lines().get(n) {
+            Some(&Line::Song(i)) => self.pick(i),
+            Some(&Line::Next(i)) => self.jump(self.queue.next()[i].no),
+            Some(Line::Liked) => self.open(Page::Songs(Place::Liked)),
+            Some(&Line::Playlist(no)) if self.page == Page::Choose => self.add_to(no),
+            Some(&Line::Playlist(no)) => self.open(Page::Songs(Place::Playlist(no))),
+            Some(Line::New) => self.ask_name(Naming::New(self.choosing.clone().filter(|_| self.page == Page::Choose))),
+            Some(Line::Head(_)) | None => {}
+        }
+    }
+
+    fn unqueue(&mut self, no: u64) {
+        if let Some(gone) = self.queue.remove(no) {
+            self.unqueued(vec![gone]);
+        }
+    }
+
+    /// Offers to put back what was just taken out of the queue. Several in a row come back
+    /// together, the last one first.
+    fn unqueued(&mut self, mut gone: Vec<(usize, Entry)>) {
+        if let Some(Offer::Undo(Undo::Queue(before))) = self.toast.take().and_then(|t| t.offer) {
+            gone.extend(before);
+        }
+        self.roll(self.scroll_to, false);
+        let text = if gone.len() == 1 { "Removed from your queue".into() } else { format!("{} songs removed", gone.len()) };
+        self.tell(text, Some(Offer::Undo(Undo::Queue(gone))));
+    }
+
+    /// Opens the menu for line `n`: under its button, or where the mouse is.
+    fn open_menu(&mut self, n: usize, by: Rc, button: bool) -> bool {
+        let Some(&line) = self.lines().get(n) else { return false };
+        if let (Line::Playlist(no), Page::Library) = (line, self.page) {
+            self.show_menu(Topic::Playlist(no), self.playlist_items(no, true), Some(n), by, button);
+            return true;
+        }
+        let Some(song) = self.song_on(line).cloned() else { return false };
+        let mut items = vec![Do::PlayNext, Do::Enqueue, Do::AddTo, Do::Like];
+        if let Some(e) = self.added_on(line) {
+            items = vec![Do::AddTo, Do::Like, Do::Unqueue(e.no)];
+        }
+        if let (Line::Song(i), Page::Songs(Place::Playlist(no))) = (line, self.page) {
+            items.push(Do::TakeOut(no, i));
+        }
+        self.show_menu(Topic::Song(song), items, Some(n), by, button);
+        true
+    }
+
+    /// What can be done with a playlist.
+    fn playlist_items(&self, no: u32, play: bool) -> Vec<Do> {
+        let some = !self.kept(Place::Playlist(no)).is_empty();
+        [(play && some, Do::PlayAll), (some, Do::EnqueueAll), (true, Do::Rename), (true, Do::Delete)].into_iter().filter(|i| i.0).map(|i| i.1).collect()
+    }
+
+    fn show_menu(&mut self, about: Topic, items: Vec<Do>, line: Option<usize>, by: Rc, button: bool) {
+        let (w, h, gap) = (self.px(MENU), items.len() as i32 * self.px(ITEM) + self.px(12), self.px(2));
+        // Not over the search box: that's a window of its own, and would cover the menu.
+        let (top, bottom) = (self.px(LIST - 4), self.px(HEIGHT - 6));
+        let x = if button { by.x + by.w - w } else { by.x }.min(self.px(WIDTH - 8) - w).max(self.px(8));
+        let below = by.y + by.h + gap;
+        let y = if below + h <= bottom { below } else { (by.y - gap - h).max(top) };
+        self.menu = Some(Menu { about, items, line, spot: Rc { x, y, w, h }, sure: false });
+        self.selected = None;
+        self.redraw();
+    }
+
+    /// Does what line `i` of a menu says.
+    fn act(&mut self, menu: Menu, i: usize) {
+        let Some(&what) = menu.items.get(i) else { return };
+        match (what, menu.about) {
+            (Do::PlayNext, Topic::Song(s)) => self.enqueue(vec![s], true),
+            (Do::Enqueue, Topic::Song(s)) => self.enqueue(vec![s], false),
+            (Do::AddTo, Topic::Song(s)) => self.ask_playlist(s),
+            (Do::Like, Topic::Song(s)) => self.like(s),
+            (Do::Unqueue(no), _) => self.unqueue(no),
+            (Do::TakeOut(no, i), Topic::Song(s)) => {
+                if let Some(p) = self.library.playlist_mut(no).filter(|p| p.songs.get(i).is_some_and(|x| x.id == s.id)) {
+                    p.songs.remove(i);
+                    let text = format!("Removed from {}", p.name);
+                    self.tell(text, Some(Offer::Undo(Undo::TakeOut(no, i, s))));
+                    self.keep();
+                }
+            }
+            (Do::PlayAll, Topic::Playlist(no)) => self.play_kept(Place::Playlist(no), 0, true),
+            (Do::EnqueueAll, Topic::Playlist(no)) => self.enqueue(self.kept(Place::Playlist(no)).to_vec(), false),
+            (Do::Rename, Topic::Playlist(no)) => self.ask_name(Naming::Rename(no)),
+            (Do::Delete, Topic::Playlist(no)) if menu.sure => self.delete(no),
+            // It takes a second click.
+            (Do::Delete, about) => self.menu = Some(Menu { about, sure: true, ..menu }),
+            _ => {}
+        }
+    }
+
+    fn right_click(&mut self, x: i32, y: i32) {
+        self.menu = None;
+        if let Some(n) = self.hit(x, y).row()
+            && self.open_menu(n, Rc { x, y, w: 0, h: 0 }, false)
+        {
+            self.hover = self.hit(x, y);
+        } else {
+            self.show_options(self.page != Page::Options);
+        }
+    }
+
+    /// The song being dragged follows the mouse, and the others make room for it.
+    fn carry(&mut self, y: i32) {
+        let far = self.px(4);
+        let Some(l) = &mut self.lift else { return };
+        if !l.moving && (y - l.from).abs() < far {
+            return;
+        }
+        l.moving = true;
+        l.y = y;
+        let (no, middle) = (l.no, y - l.grab + self.px(ROW) / 2);
+        let places = self.rows().into_iter().filter_map(|(line, r)| match line {
+            Line::Next(i) if self.added_on(line).is_some() => Some((i, (r.y + r.h / 2 - middle).abs())),
+            _ => None,
+        });
+        if let Some((i, _)) = places.min_by_key(|p| p.1) {
+            self.queue.shift(no, i);
+        }
+        self.redraw();
+    }
+
+    /// Typing goes on after clicking this, so the panel needs the keyboard.
+    fn types(&self, hit: Hit) -> bool {
+        match hit {
+            Hit::Field | Hit::Clear => true,
+            Hit::Row(n) => self.lines().get(n) == Some(&Line::New),
+            Hit::Item(i) => self.menu.as_ref().is_some_and(|m| m.items.get(i) == Some(&Do::Rename)),
+            _ => false,
         }
     }
 
@@ -1133,9 +1978,12 @@ impl App {
     }
 
     fn show_options(&mut self, on: bool) {
-        self.options = on;
-        self.autostart = starts_with_windows();
-        self.redraw();
+        if on {
+            self.autostart = starts_with_windows();
+            self.open(Page::Options);
+        } else if self.page == Page::Options {
+            self.back();
+        }
     }
 
     fn choose(&mut self, i: usize) {
@@ -1146,16 +1994,19 @@ impl App {
                 self.autostart = starts_with_windows();
                 self.redraw();
             }
-            2 => {
-                self.right = !self.right;
-                self.options = false;
-                self.hover = Hit::Nothing;
-                self.hold(2500);
-                self.slide();
-                self.save();
-                self.redraw();
-            }
             _ => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
+        }
+    }
+
+    /// Moves to another edge of the screen.
+    fn dock(&mut self, edge: Edge) {
+        if self.edge != edge {
+            self.edge = edge;
+            self.back();
+            self.hold(2500);
+            self.slide();
+            self.save();
+            self.redraw();
         }
     }
 
@@ -1172,9 +2023,12 @@ impl App {
         if let Some(h) = self.drag {
             return self.drag(h, x);
         }
+        if self.lift.is_some() {
+            return self.carry(y);
+        }
         let hit = self.hit(x, y);
         if hit != self.hover {
-            if self.hover == Hit::Nothing {
+            if hit != Hit::Nothing {
                 let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: self.hwnd, dwHoverTime: 0 };
                 unsafe { _ = TrackMouseEvent(&mut t) };
             }
@@ -1184,9 +2038,16 @@ impl App {
         }
     }
 
-    fn mouse_up(&mut self) {
-        let Some(h) = self.drag.take() else { return };
+    fn mouse_up(&mut self, x: i32, y: i32) {
         unsafe { _ = ReleaseCapture() };
+        if let Some(l) = self.lift.take() {
+            if !l.moving {
+                self.jump(l.no);
+            }
+            self.hover = self.hit(x, y);
+            return self.redraw();
+        }
+        let Some(h) = self.drag.take() else { return };
         if h == Hit::Bar {
             self.seek(self.drag_to * self.length());
         } else {
@@ -1196,51 +2057,75 @@ impl App {
     }
 
     fn wheel(&mut self, x: i32, y: i32, turns: f32) {
-        if self.view() == View::List && self.list_area().has(x, y) {
+        if self.menu.take().is_some() {
+            self.redraw();
+        }
+        if !matches!(self.page, Page::Home | Page::Options) && self.list_area().has(x, y) {
             self.roll(self.scroll_to - turns * self.px(ROW) as f32 * 2.0, false);
-        } else if self.view() != View::Options && self.song().is_some() {
+        } else if self.page != Page::Options && self.song().is_some() {
             self.set_volume(self.volume + turns * 0.04);
         }
     }
 
-    fn key(&mut self, key: u16) {
-        self.typed = Some(Instant::now());
+    /// A key, pressed in the search box (`typing`) or elsewhere on the panel.
+    fn key(&mut self, key: u16, typing: bool) {
+        if typing {
+            self.typed = Some(Instant::now());
+        }
         match VIRTUAL_KEY(key) {
+            VK_RETURN if self.page == Page::Name => self.name(),
             VK_RETURN => match self.selected {
-                Some(i) if self.list_open => self.pick(i),
-                _ => self.search(),
+                Some(n) => self.press(n),
+                None if typing => self.search(),
+                None => {}
             },
-            VK_ESCAPE if self.options => self.show_options(false),
-            VK_ESCAPE if self.list_open => self.close_list(),
-            VK_ESCAPE if self.has_text() => unsafe { _ = SetWindowTextW(self.edit, w!("")) },
+            // One step back at a time, and then away.
+            VK_ESCAPE if self.menu.take().is_some() => self.redraw(),
+            VK_ESCAPE if self.page != Page::Home => self.back(),
+            VK_ESCAPE if typing && self.has_text() => unsafe { _ = SetWindowTextW(self.edit, w!("")) },
             VK_ESCAPE => self.dismiss(),
-            k @ (VK_DOWN | VK_UP) if !self.list.is_empty() => {
-                self.open_list();
-                let last = self.list.len() - 1;
-                let i = match self.selected {
-                    None => 0,
-                    Some(i) if k == VK_DOWN => (i + 1).min(last),
-                    Some(i) => i.saturating_sub(1),
-                };
-                self.selected = Some(i);
-                self.hover = Hit::Nothing;
-                let (row, page) = (self.px(ROW) as f32, self.list_area().h as f32);
-                self.roll(self.scroll_to.clamp((i as f32 + 1.0) * row - page, i as f32 * row), false);
+            VK_SPACE => self.toggle(),
+            k @ (VK_DOWN | VK_UP) => {
+                if self.page == Page::Home {
+                    self.open_list();
+                }
+                self.select(k == VK_DOWN);
             }
             _ => {}
         }
     }
 
-    /// After being dragged: glide to whichever side is nearer.
+    /// Moves the keyboard's choice to the next line, or the one before.
+    fn select(&mut self, down: bool) {
+        let lines = self.lines();
+        let able = |n: &usize| !matches!(lines[*n], Line::Head(_));
+        let n = match self.selected.filter(|&n| n < lines.len()) {
+            None => (0..lines.len()).find(able),
+            Some(n) if down => (n + 1..lines.len()).find(able).or(Some(n)),
+            Some(n) => (0..n).rev().find(able).or(Some(n)),
+        };
+        let Some(n) = n else { return };
+        self.menu = None;
+        self.selected = Some(n);
+        self.hover = Hit::Nothing;
+        let top: i32 = lines[..n].iter().map(|l| self.height(*l)).sum();
+        let bottom = top + self.height(lines[n]);
+        self.roll(self.scroll_to.clamp((bottom - self.list_area().h) as f32, top as f32), false);
+    }
+
+    /// After being dragged: glide to the edge it was dropped at.
     fn moved(&mut self) {
         self.moving = false;
         unsafe {
             let mut r = RECT::default();
             _ = GetWindowRect(self.hwnd, &mut r);
-            self.monitor = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
-            let work = self.work();
-            self.right = r.left + r.right > work.left + work.right;
-            self.top = r.top;
+            let monitor = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
+            if std::mem::replace(&mut self.monitor, monitor) != monitor {
+                // At this screen's other edges it hasn't been put anywhere yet.
+                (self.left, self.top) = self.middle();
+            }
+            self.edge = dropped(self.edge, r, self.work(), self.px(60));
+            if self.edge == Edge::Top { self.left = r.left } else { self.top = r.top }
             self.xy = (r.left, r.top);
         }
         self.hold(1500);
@@ -1276,274 +2161,39 @@ impl App {
         }
     }
 
-    // ---- drawing ----
-
-    fn paint(&self, dc: HDC) {
-        let Ok(mut c) = Canvas::new(dc, self.px(WIDTH), self.px(HEIGHT)) else { return };
-        c.fill(&self.look.back);
-        self.paint_top(&mut c);
-        match self.view() {
-            View::Idle => self.paint_idle(&mut c),
-            View::Song => self.paint_song(&mut c),
-            View::List => self.paint_list(&mut c),
-            View::Options => self.paint_options(&mut c),
-        }
-        if self.mini() {
-            self.paint_mini(&mut c);
-        }
-        c.show(dc);
-    }
-
-    fn progress(&self) -> f32 {
-        if self.length() > 0.0 { (self.pos.as_secs_f32() / self.length()).clamp(0.0, 1.0) } else { 0.0 }
-    }
-
-    /// The soft patch behind a button the mouse is on.
-    fn lit(&self, c: &mut Canvas, hit: Hit) -> Rc {
-        let r = self.place(hit);
-        if self.hover == hit && r.w > 0 {
-            c.round(r, r.h as f32 / 2.0, WHITE, 0.12);
-        }
-        r
-    }
-
-    fn icon(&self, c: &mut Canvas, hit: Hit, icon: &str, font: HFONT, color: u32) {
-        let r = self.lit(c, hit);
-        c.text(icon, r, font, if self.hover == hit && color == self.look.dim { TEXT } else { color }, Align::Center);
-    }
-
-    fn paint_top(&self, c: &mut Canvas) {
-        let (f, dim) = (&self.fonts, self.look.dim);
-        let field = self.place(Hit::Field);
-        c.round(field, field.h as f32 / 2.0, self.look.field, 1.0);
-        let hint = draw::hint(self.look.field);
-        c.text("\u{e721}", Rc { x: field.x + self.px(4), w: self.px(32), ..field }, f.icon, hint, Align::Center);
-        self.icon(c, Hit::Clear, "\u{e711}", f.icon_small, hint);
-        if self.pinned {
-            self.icon(c, Hit::Pin, "\u{e840}", f.icon, self.look.accent);
-        } else {
-            self.icon(c, Hit::Pin, "\u{e718}", f.icon, dim);
-        }
-        self.icon(c, Hit::More, "\u{e712}", f.icon, if self.options { self.look.accent } else { dim });
-    }
-
-    /// A picture in the middle of the panel with a line or two under it.
-    fn paint_message(&self, c: &mut Canvas, icon: &str, title: &str, more: &str) {
-        let area = self.list_area();
-        let y = (area.y + area.h / 2) * 96 / self.dpi - 78;
-        let disc = self.rc(WIDTH / 2 - 38, y, 76, 76);
-        c.round(disc, disc.w as f32 / 2.0, WHITE, 0.08);
-        c.text(icon, disc, self.fonts.icon_big, self.look.accent, Align::Center);
-        c.text(title, self.rc(16, y + 92, WIDTH - 32, 24), self.fonts.title, TEXT, Align::Center);
-        c.text(more, self.rc(16, y + 118, WIDTH - 32, 18), self.fonts.small, self.look.dim, Align::Center);
-    }
-
-    fn paint_idle(&self, c: &mut Canvas) {
-        self.paint_message(c, "\u{ec4f}", "What do you want to hear?", "Type a song or artist, then press Enter");
-        if !self.pinned {
-            c.text("Slides away by itself. Pin it to keep it open.", self.rc(8, HEIGHT - 36, WIDTH - 16, 18), self.fonts.small, self.look.dim, Align::Center);
-        }
-    }
-
-    fn paint_cover(&self, c: &mut Canvas, r: Rc, radius: f32, pic: Option<&Picture>) {
-        match pic {
-            Some(p) => c.picture(Rc { w: p.size, h: p.size, ..r }, radius, p),
-            None => {
-                c.round(r, radius, WHITE, 0.08);
-                c.text("\u{ec4f}", r, if r.w > self.px(60) { self.fonts.icon_big } else { self.fonts.icon }, self.look.dim, Align::Center);
-            }
-        }
-    }
-
-    /// The current song's cover, unless what's here is still the last song's.
-    fn art(&self) -> Option<&Cover> {
-        self.art.as_deref().filter(|a| self.song().is_some_and(|s| s.thumb == a.url))
-    }
-
-    /// The line under a song's title: who it's by, or what went wrong.
-    fn about(&self) -> (&str, u32) {
-        if self.trouble.is_empty() { (self.song().map_or("", |s| &s.artist), self.look.dim) } else { (&self.trouble, self.look.accent) }
-    }
-
-    fn paint_song(&self, c: &mut Canvas) {
-        let Some(song) = self.song() else { return };
-        let (f, dim) = (&self.fonts, self.look.dim);
-        let art = self.rc((WIDTH - ART) / 2, 64, ART, ART);
-        let radius = self.px(14) as f32;
-        c.shadow(Rc { y: art.y + self.px(6), ..art }, radius, self.px(26), 0.45);
-        self.paint_cover(c, art, radius, self.art().map(|a| &a.big));
-
-        c.text(&song.title, self.rc(20, 269, WIDTH - 40, 24), f.title, TEXT, Align::Center);
-        let (about, color) = self.about();
-        c.text(about, self.rc(20, 293, WIDTH - 40, 18), f.small, color, Align::Center);
-
-        let dragging = self.drag == Some(Hit::Bar);
-        let at = if dragging { self.drag_to } else { self.progress() };
-        self.slider(c, Hit::Bar, at, self.look.accent);
-        let now = if dragging { (at * self.length()) as u64 } else { self.pos.as_secs() };
-        let now = if self.loading && !dragging { "Loading…".into() } else { clock(now) };
-        c.text(&now, self.rc(24, 331, 80, 16), f.small, dim, Align::Left);
-        if song.secs > 0 {
-            c.text(&clock(song.secs.into()), self.rc(WIDTH - 104, 331, 80, 16), f.small, dim, Align::Right);
-        }
-
-        for (hit, back) in [(Hit::Prev, true), (Hit::Next, false)] {
-            let r = self.lit(c, hit);
-            c.skip(r, self.px(15) as f32, back, TEXT);
-        }
-        let play = self.place(Hit::Play);
-        let play = if self.hover == Hit::Play { play.grown(self.px(2)) } else { play };
-        c.round(play, play.h as f32 / 2.0, TEXT, 1.0);
-        self.paint_play(c, play, 18, 0x17171d);
-
-        self.icon(c, Hit::Mute, self.speaker(), f.icon, dim);
-        self.slider(c, Hit::Volume, if self.muted { 0.0 } else { self.volume }, draw::mix(dim, WHITE, 0.4));
-    }
-
-    fn paint_play(&self, c: &mut Canvas, r: Rc, size: i32, color: u32) {
-        let size = self.px(size) as f32;
-        if self.paused { c.play(r, size, color) } else { c.pause(r, size, color) }
-    }
-
-    fn speaker(&self) -> &'static str {
-        match self.volume {
-            _ if self.muted => "\u{e74f}",
-            0.0 => "\u{e74f}",
-            v if v < 0.34 => "\u{e993}",
-            v if v < 0.67 => "\u{e994}",
-            _ => "\u{e995}",
-        }
-    }
-
-    fn slider(&self, c: &mut Canvas, hit: Hit, at: f32, color: u32) {
-        let r = self.place(hit);
-        let active = self.hover == hit || self.drag == Some(hit);
-        let thick = self.px(if active { 6 } else { 4 });
-        let track = Rc { y: r.y + (r.h - thick) / 2, h: thick, ..r };
-        c.round(track, thick as f32 / 2.0, WHITE, 0.17);
-        let w = (r.w as f32 * at) as i32;
-        if w > 0 {
-            c.round(Rc { w: w.max(thick), ..track }, thick as f32 / 2.0, color, 1.0);
-        }
-        if active {
-            let d = self.px(12);
-            c.round(Rc { x: r.x + ((r.w - d) as f32 * at) as i32, y: r.y + (r.h - d) / 2, w: d, h: d }, d as f32, WHITE, 1.0);
-        }
-    }
-
-    fn paint_list(&self, c: &mut Canvas) {
-        let (f, dim) = (&self.fonts, self.look.dim);
-        let area = self.list_area();
-        if self.searching {
-            // Where the results will be.
-            c.clip(Some(area));
-            for i in 0..=area.h / self.px(ROW) {
-                let y = LIST + i * ROW;
-                c.round(self.rc(16, y + 6, THUMB, THUMB), self.px(8) as f32, WHITE, 0.08);
-                c.round(self.rc(66, y + 12, 150 - i * 37 % 60, 10), self.px(5) as f32, WHITE, 0.09);
-                c.round(self.rc(66, y + 29, 86 - i * 23 % 40, 8), self.px(4) as f32, WHITE, 0.06);
-            }
-            c.clip(None);
-        } else if let Some((icon, title, more)) = &self.note {
-            self.paint_message(c, icon, title, more);
-        } else {
-            c.clip(Some(area));
-            for (i, s) in self.list.iter().enumerate() {
-                let r = self.place(Hit::Row(i));
-                if r.y + r.h <= area.y || r.y >= area.y + area.h {
-                    continue;
-                }
-                let on = self.hover == Hit::Row(i) || self.selected == Some(i);
-                if on {
-                    c.round(Rc { y: r.y + 1, h: r.h - 2, ..r }, self.px(10) as f32, WHITE, 0.1);
-                }
-                let thumb = Rc { x: r.x + self.px(8), ..r }.middle(self.px(THUMB));
-                let thumb = Rc { x: r.x + self.px(8), ..thumb };
-                let radius = self.px(8) as f32;
-                self.paint_cover(c, thumb, radius, self.thumbs.get(i).and_then(|t| t.as_ref()));
-                let playing = self.song().is_some_and(|p| p.id == s.id);
-                if on || playing {
-                    c.round(thumb, radius, 0, 0.5);
-                    if playing { self.paint_play_bars(c, thumb) } else { c.play(thumb, self.px(15) as f32, WHITE) }
-                }
-                let x = thumb.x + thumb.w + self.px(12);
-                let w = r.x + r.w - self.px(52) - x;
-                c.text(&s.title, Rc { x, y: r.y + self.px(6), w, h: self.px(20) }, f.bold, if playing { self.look.accent } else { TEXT }, Align::Left);
-                c.text(&s.artist, Rc { x, y: r.y + self.px(25), w, h: self.px(18) }, f.small, dim, Align::Left);
-                c.text(&clock(s.secs.into()), Rc { x: r.x + r.w - self.px(56), w: self.px(46), ..r }, f.small, dim, Align::Right);
-            }
-            c.clip(None);
-            if self.scroll_end() > 0.0 {
-                let all = area.h as f32 + self.scroll_end();
-                let h = (area.h as f32 * area.h as f32 / all) as i32;
-                let y = area.y + (area.h as f32 * self.scroll / all) as i32;
-                c.round(Rc { x: self.px(WIDTH - 5), y, w: self.px(3), h }, 2.0, WHITE, 0.25);
-            }
-        }
-    }
-
-    /// The little sound bars on the song that's playing.
-    fn paint_play_bars(&self, c: &mut Canvas, r: Rc) {
-        let w = self.px(3);
-        for (i, tall) in [9, 16, 12].into_iter().enumerate() {
-            let h = self.px(if self.paused { 4 } else { tall });
-            c.round(Rc { x: r.x + r.w / 2 + (i as i32 * 5 - 5) * w / 3 - w / 2, y: r.y + r.h / 2 + self.px(8) - h, w, h }, w as f32 / 2.0, self.look.accent, 1.0);
-        }
-    }
-
-    fn paint_mini(&self, c: &mut Canvas) {
-        let Some(song) = self.song() else { return };
-        let r = self.place(Hit::Mini);
-        c.round(r, self.px(14) as f32, WHITE, if self.hover == Hit::Mini { 0.15 } else { 0.1 });
-        let pad = (r.h - self.px(THUMB)) / 2;
-        let art = Rc { x: r.x + pad, ..r.middle(self.px(THUMB)) };
-        self.paint_cover(c, art, self.px(8) as f32, self.art().map(|a| &a.small));
-        let x = art.x + art.w + self.px(11);
-        let w = self.place(Hit::Play).x - x - self.px(4);
-        c.text(&song.title, Rc { x, y: r.y + self.px(9), w, h: self.px(20) }, self.fonts.bold, TEXT, Align::Left);
-        let (about, color) = self.about();
-        c.text(about, Rc { x, y: r.y + self.px(28), w, h: self.px(18) }, self.fonts.small, color, Align::Left);
-        let play = self.lit(c, Hit::Play);
-        self.paint_play(c, play, 15, TEXT);
-        let next = self.lit(c, Hit::Next);
-        c.skip(next, self.px(13) as f32, false, TEXT);
-        let line = Rc { x: r.x + self.px(16), y: r.y + r.h - self.px(3), w: r.w - self.px(32), h: self.px(2) };
-        c.round(line, 1.0, WHITE, 0.14);
-        c.round(Rc { w: (line.w as f32 * self.progress()) as i32, ..line }, 1.0, self.look.accent, 1.0);
-    }
-
-    fn paint_options(&self, c: &mut Canvas) {
-        let rows = [
-            ("\u{e718}", "Keep open", Some(self.pinned)),
-            ("\u{e770}", "Start with Windows", Some(self.autostart)),
-            ("\u{e8ab}", if self.right { "Move to the left side" } else { "Move to the right side" }, None),
-            ("\u{e7e8}", "Quit SideTune", None),
-        ];
-        for (i, (icon, label, on)) in rows.into_iter().enumerate() {
-            let r = self.place(Hit::Choice(i));
-            if self.hover == Hit::Choice(i) {
-                c.round(r, self.px(10) as f32, WHITE, 0.1);
-            }
-            c.text(icon, Rc { x: r.x + self.px(8), w: self.px(32), ..r }, self.fonts.icon, self.look.dim, Align::Center);
-            c.text(label, Rc { x: r.x + self.px(48), w: r.w - self.px(108), ..r }, self.fonts.text, TEXT, Align::Left);
-            if let Some(on) = on {
-                let (w, h, gap) = (self.px(38), self.px(20), self.px(3));
-                let t = Rc { x: r.x + r.w - self.px(12) - w, y: r.y + (r.h - h) / 2, w, h };
-                c.round(t, h as f32 / 2.0, if on { self.look.accent } else { WHITE }, if on { 1.0 } else { 0.2 });
-                let d = h - 2 * gap;
-                c.round(Rc { x: if on { t.x + w - gap - d } else { t.x + gap }, y: t.y + gap, w: d, h: d }, d as f32, if on { 0x17171d } else { WHITE }, 1.0);
-            }
-        }
-    }
-
     // ---- settings, in a small text file beside the app ----
 
     fn save(&mut self) {
-        let x = self.spots().home.0;
+        // (x and y only say which screen it's on.)
+        let (x, y) = self.spots().home;
+        let edge = match self.edge {
+            Edge::Left => "left",
+            Edge::Top => "top",
+            Edge::Right => "right",
+        };
         if let Some(p) = settings_path() {
-            let s = format!("x={x}\ntop={}\nright={}\npinned={}\nvolume={:.2}\n", self.top, self.right, self.pinned, self.volume);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.pinned, self.volume);
             _ = std::fs::write(p, s);
         }
+    }
+}
+
+/// The edge for a panel that was at `edge` and is let go at `r`.
+fn dropped(edge: Edge, r: RECT, screen: RECT, near: i32) -> Edge {
+    let (left, top, right) = (r.left - screen.left, r.top - screen.top, screen.right - r.right);
+    let still = match edge {
+        Edge::Left => left,
+        Edge::Top => top,
+        Edge::Right => right,
+    };
+    let (side, far) = if left < right { (Edge::Left, left) } else { (Edge::Right, right) };
+    if still < near {
+        // Moved along its edge, perhaps into a corner.
+        edge
+    } else if top < far && top < (screen.bottom - screen.top) / 5 {
+        Edge::Top
+    } else {
+        side
     }
 }
 
@@ -1553,6 +2203,17 @@ fn settings_path() -> Option<std::path::PathBuf> {
 
 fn setting<T: std::str::FromStr>(text: &str, name: &str) -> Option<T> {
     text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('=')?.trim().parse().ok())
+}
+
+/// The edge in saved settings. Older ones only say whether it's the right side.
+fn saved_edge(text: &str) -> Edge {
+    match setting::<String>(text, "edge").as_deref() {
+        Some("left") => Edge::Left,
+        Some("top") => Edge::Top,
+        Some("right") => Edge::Right,
+        _ if setting(text, "right") == Some(false) => Edge::Left,
+        _ => Edge::Right,
+    }
 }
 
 // ---- start with Windows ----
@@ -1604,7 +2265,7 @@ extern "system" fn edit_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: us
                     SendMessageW(hwnd, EM_GETRECT, None, Some(LPARAM(&raw mut area as isize)));
                     SetBkMode(dc, TRANSPARENT);
                     SetTextColor(dc, colorref(draw::hint(FIELD.get().0)));
-                    let hint: Vec<u16> = "Search songs".encode_utf16().collect();
+                    let hint: Vec<u16> = HINT.get().encode_utf16().collect();
                     _ = ExtTextOutW(dc, area.left, area.top, ETO_OPTIONS(0), None, PCWSTR(hint.as_ptr()), hint.len() as u32, None);
                     SelectObject(dc, old);
                     ReleaseDC(Some(hwnd), dc);
@@ -1660,9 +2321,8 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     a.draw_tab();
                 })
             }
-            KEY => with(|a| a.key(wp.0 as u16)),
-            WM_KEYDOWN if VIRTUAL_KEY(wp.0 as u16) == VK_SPACE => with(|a| a.toggle()),
-            WM_KEYDOWN if VIRTUAL_KEY(wp.0 as u16) == VK_ESCAPE => with(|a| a.dismiss()),
+            KEY => with(|a| a.key(wp.0 as u16, true)),
+            WM_KEYDOWN => with(|a| a.key(wp.0 as u16, false)),
             SHOW => {
                 with(|a| {
                     a.hold(WELCOME);
@@ -1674,7 +2334,10 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &mut ps);
-                let r = with(|a| a.paint(dc));
+                let r = with(|a| {
+                    a.paint(dc);
+                    a.fetch_covers();
+                });
                 _ = EndPaint(hwnd, &ps);
                 r.or(Some(()))
             }
@@ -1691,9 +2354,16 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 FULLSCREEN => a.check_fullscreen(),
                 WATCH => a.watch(),
                 PEEK => a.peek(),
+                TOAST => a.hush(),
                 _ => a.rest(),
             }),
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => with(|a| a.mouse_down(x, y)),
+            WM_LBUTTONDOWN => with(|a| a.mouse_down(x, y)),
+            // The second half of a double-click.
+            WM_LBUTTONDBLCLK => with(|a| {
+                if !std::mem::take(&mut a.once) {
+                    a.mouse_down(x, y);
+                }
+            }),
             WM_MOUSEMOVE => {
                 let mut p = POINT { x, y };
                 _ = ClientToScreen(hwnd, &mut p);
@@ -1702,7 +2372,12 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     a.mouse_move(x, y);
                 })
             }
-            WM_LBUTTONUP => with(|a| a.mouse_up()),
+            WM_LBUTTONUP => with(|a| a.mouse_up(x, y)),
+            // Something else took the mouse in the middle of a drag.
+            WM_CAPTURECHANGED => with(|a| {
+                (a.drag, a.lift) = (None, None);
+                a.redraw();
+            }),
             WM_MOUSELEAVE | WM_NCMOUSEMOVE => with(|a| {
                 if msg == WM_NCMOUSEMOVE {
                     a.caught();
@@ -1719,10 +2394,11 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             // Only typing needs the keyboard; the buttons leave it where it is.
             WM_MOUSEACTIVATE => {
-                let mut p = POINT::default();
-                _ = GetCursorPos(&mut p);
-                _ = ScreenToClient(hwnd, &mut p);
-                let typing = with(|a| matches!(a.hit(p.x, p.y), Hit::Field | Hit::Clear)) != Some(false);
+                let typing = with(|a| {
+                    let mut p = a.mouse();
+                    _ = ScreenToClient(hwnd, &mut p);
+                    a.types(a.hit(p.x, p.y))
+                }) != Some(false);
                 return LRESULT(if typing { MA_ACTIVATE } else { MA_NOACTIVATE } as isize);
             }
             // Anywhere without a control moves the panel.
@@ -1738,26 +2414,44 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 a.moving = true;
                 a.glide = None;
             }),
+            WM_MOVE => with(|a| {
+                if a.moving {
+                    a.xy = (x, y);
+                }
+            }),
             WM_EXITSIZEMOVE => with(|a| a.moved()),
-            WM_RBUTTONUP | WM_NCRBUTTONUP => with(|a| a.show_options(!a.options)),
+            WM_RBUTTONUP => with(|a| a.right_click(x, y)),
+            WM_NCRBUTTONUP => with(|a| a.show_options(a.page != Page::Options)),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => with(|a| {
                 a.typed = Some(Instant::now());
+                // Enter searches again now, rather than play the chosen line.
+                a.selected = None;
                 a.redraw();
             }),
             WM_DPICHANGED => with(|a| {
-                a.dpi = (wp.0 & 0xffff) as i32;
+                let old = std::mem::replace(&mut a.dpi, (wp.0 & 0xffff) as i32);
                 a.fonts = Fonts::new(a.dpi as f32 / 96.0);
                 SendMessageW(a.edit, WM_SETFONT, Some(WPARAM(a.fonts.text.0 as usize)), Some(LPARAM(1)));
                 a.art = None;
                 a.set_look(Look::new(None, a.px(WIDTH), a.px(HEIGHT)));
                 a.fetch_art();
-                a.load_thumbs();
+                a.covers.have.clear();
+                a.menu = None;
+                // Dragged to a screen with another scaling: Windows says where it stays under
+                // the mouse.
+                if a.moving
+                    && let Some(r) = (lp.0 as *const RECT).as_ref()
+                {
+                    a.xy = (r.left, r.top);
+                }
                 a.fit();
+                a.roll(a.scroll_to * a.dpi as f32 / old as f32, true);
             }),
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => with(|a| a.fit()),
             WM_DESTROY => {
                 with(|a| {
                     a.save();
+                    a.library.finish();
                     a.silence();
                 });
                 PostQuitMessage(0);
@@ -1801,10 +2495,10 @@ pub fn run() -> Result<()> {
         _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_STANDARD_CLASSES });
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let arrow = LoadCursorW(None, IDC_ARROW)?;
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance, lpszClassName: CLASS, hCursor: arrow, ..Default::default() });
+        RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(window_proc), hInstance: instance, lpszClassName: CLASS, hCursor: arrow, ..Default::default() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(tab_proc), hInstance: instance, lpszClassName: TAB_CLASS, hCursor: arrow, ..Default::default() });
         let saved = settings_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-        let spot = POINT { x: setting(&saved, "x").unwrap_or(0), y: setting(&saved, "top").unwrap_or(0) };
+        let spot = POINT { x: setting(&saved, "x").unwrap_or(0), y: setting(&saved, "y").or_else(|| setting(&saved, "top")).unwrap_or(0) };
         let monitor = MonitorFromPoint(spot, if saved.is_empty() { MONITOR_DEFAULTTOPRIMARY } else { MONITOR_DEFAULTTONEAREST });
         let float = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED;
         let hwnd = CreateWindowExW(float, CLASS, w!("SideTune"), WS_POPUP | WS_CLIPCHILDREN, spot.x, spot.y, 10, 10, None, None, Some(instance), None)?;
@@ -1819,6 +2513,7 @@ pub fn run() -> Result<()> {
         let corners = DWMWCP_ROUND;
         _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const corners).cast(), 4);
 
+        let (library, trouble) = Library::open(library::file());
         let mut app = App {
             hwnd,
             edit,
@@ -1826,8 +2521,9 @@ pub fn run() -> Result<()> {
             fonts,
             dpi,
             look: Look::new(None, 1, 1),
-            right: setting(&saved, "right").unwrap_or(true),
+            edge: saved_edge(&saved),
             top: 0,
+            left: 0,
             monitor,
             pinned: setting(&saved, "pinned").unwrap_or(false),
             open: false,
@@ -1844,23 +2540,31 @@ pub fn run() -> Result<()> {
             hidden: false,
             panel_on: false,
             tab_on: false,
-            tab_drawn: (-1, 0),
-            list: vec![],
-            thumbs: vec![],
-            searching: false,
-            note: None,
-            list_open: false,
-            options: false,
-            autostart: false,
+            tab_drawn: None,
+            page: Page::Home,
+            trail: vec![],
             scroll: 0.0,
             scroll_to: 0.0,
             selected: None,
+            covers: Covers::default(),
+            menu: None,
+            toast: None,
+            lift: None,
+            autostart: false,
+            library,
+            choosing: None,
+            naming: None,
+            aside: String::new(),
+            results: vec![],
+            searching: false,
+            note: None,
+            found_at: 0.0,
             search_no: 0,
-            queue: vec![],
-            at: 0,
+            queue: Queue::default(),
             mix_no: 0,
             mixing: false,
             waiting: false,
+            over: false,
             play_no: 0,
             device: None,
             player: None,
@@ -1880,11 +2584,19 @@ pub fn run() -> Result<()> {
             hover: Hit::Nothing,
             drag: None,
             drag_to: 0.0,
+            once: false,
         };
-        let work = app.work();
-        app.top = setting(&saved, "top").unwrap_or((work.top + work.bottom - app.px(HEIGHT)) / 2);
+        let (left, top) = app.middle();
+        app.top = setting(&saved, "top").unwrap_or(top);
+        app.left = setting(&saved, "left").unwrap_or(left);
         app.set_look(Look::new(None, app.px(WIDTH), app.px(HEIGHT)));
         app.fit();
+        if !app.library.is_empty() {
+            app.visit(Page::Library);
+        }
+        if let Some(t) = trouble {
+            app.tell(t.into(), None);
+        }
         if app.pinned || !quiet {
             app.hold(WELCOME);
             app.reveal();
@@ -1925,6 +2637,62 @@ pub fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn docks_where_it_is_dropped() {
+        // A panel of 300 by 430 on a screen of 1920 by 1040.
+        let drop = |from, x, y| dropped(from, RECT { left: x, top: y, right: x + 300, bottom: y + 430 }, RECT { left: 0, top: 0, right: 1920, bottom: 1040 }, 60);
+        for from in [Edge::Left, Edge::Top, Edge::Right] {
+            // The middle of the top, and even a bit past it; the sides; lower down in the middle.
+            assert_eq!([drop(from, 800, 20), drop(from, 500, -30), drop(from, 700, 190)], [Edge::Top; 3]);
+            assert_eq!([drop(from, 5, 300), drop(from, 1610, 300)], [Edge::Left, Edge::Right]);
+            assert_eq!([drop(from, 700, 400), drop(from, 1000, 400)], [Edge::Left, Edge::Right]);
+        }
+        // In a corner it stays at the edge it was moved along.
+        assert_eq!([drop(Edge::Right, 1600, 2), drop(Edge::Top, 1600, 2), drop(Edge::Left, 1600, 2)], [Edge::Right, Edge::Top, Edge::Top]);
+        assert_eq!([drop(Edge::Left, 12, 0), drop(Edge::Top, 0, 12)], [Edge::Left, Edge::Top]);
+    }
+
+    #[test]
+    fn reads_settings_of_older_versions() {
+        assert_eq!(saved_edge(""), Edge::Right);
+        assert_eq!(saved_edge("x=13\ntop=241\nright=false\npinned=false\nvolume=0.67\n"), Edge::Left);
+        assert_eq!(saved_edge("right=true\n"), Edge::Right);
+        assert_eq!(saved_edge("x=5\ny=3\nedge=top\ntop=241\nleft=600\n"), Edge::Top);
+        assert_eq!(setting::<i32>("x=5\ny=3\nedge=top\ntop=241\nleft=600\n", "left"), Some(600));
+    }
+
+    #[test]
+    fn covers_come_three_at_a_time_and_old_ones_go() {
+        let dot = || Some(Picture { size: 1, pixels: vec![0] });
+        let urls = |from: usize, n: usize| (from..from + n).map(|i| format!("u{i}")).collect::<Vec<_>>();
+        let mut c = Covers::default();
+        c.want(urls(0, 5));
+        let busy: Vec<_> = std::iter::from_fn(|| c.take()).collect();
+        assert_eq!(busy, urls(0, 3));
+        // Scrolled on: what's out of sight isn't fetched any more, and nothing twice.
+        c.want(urls(2, 4));
+        assert!(c.take().is_none());
+        c.arrived("u0".into(), dot());
+        assert_eq!(c.take().unwrap(), "u3");
+        // One that failed isn't asked for again until the next page.
+        c.arrived("u1".into(), None);
+        c.want(urls(1, 1));
+        assert!(c.take().is_none() && c.get("u1").is_none());
+        c.retry();
+        c.want(urls(1, 1));
+        assert_eq!(c.take().unwrap(), "u1");
+        // Only so many stay, and those on screen always do.
+        let mut c = Covers::default();
+        for page in 0..60 {
+            c.want(urls(0, 1).into_iter().chain(urls(page * 8, 8)).collect());
+            while let Some(u) = c.take() {
+                c.arrived(u, dot());
+            }
+            assert!(c.have.len() < Covers::KEEP + 20);
+        }
+        assert!(c.get("u0").is_some() && c.get("u479").is_some() && c.get("u9").is_none());
+    }
 
     #[test]
     fn leaves_only_when_the_mouse_is_really_away() {

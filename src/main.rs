@@ -2,6 +2,8 @@
 
 mod app;
 mod draw;
+mod library;
+mod queue;
 mod stream;
 mod yt;
 
