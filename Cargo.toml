@@ -1,6 +1,6 @@
 [package]
 name = "sidetune"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "A tiny music player for the edge of the screen"
 
@@ -14,7 +14,7 @@ rodio = { version = "0.23", default-features = false, features = ["playback", "s
 # The version rodio's audio output uses, so it is only built once.
 windows = { version = "0.62.2", features = [
     "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging",
-    "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Registry",
+    "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Registry",
     "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

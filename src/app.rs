@@ -1,7 +1,7 @@
 //! The panel: one small always-on-top window that lives at the edge of the screen.
 //!
-//! At rest it's only a slim tab there. Pointing at the tab slides the panel in, and moving
-//! away slides it out again, unless it's pinned open.
+//! At rest it's only a small notch there, which shows the song playing. Pointing at the notch
+//! makes it grow into the panel, and moving away makes it shrink again, unless it's pinned open.
 //!
 //! Everything slow (web requests, decoding) runs on its own thread and reports back with
 //! an `Event`, so the window never freezes. Each search and each song has a number; an
@@ -21,20 +21,24 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification};
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PCWSTR, w};
+use windows::core::{BOOL, GUID, PCWSTR, w};
 
 use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, WHITE, colorref, wide};
 use crate::library::{self, Library, Playlist};
+use crate::meter::{Levels, Meter};
+use crate::notch::{self, Notch};
 use crate::queue::{Entry, Queue, Why};
 use crate::stream::Buf;
 use crate::yt::{self, Song};
 
+mod edge;
 mod paint;
 
 // Sizes, in pixels at 100% display scaling.
@@ -42,10 +46,6 @@ const WIDTH: i32 = 300;
 const HEIGHT: i32 = 430;
 /// Between the open panel and the edge of the screen.
 const GAP: i32 = 10;
-const TAB_W: i32 = 12;
-const TAB_H: i32 = 104;
-/// At the top it's thinner, because there it lies over the title bars of other windows.
-const TAB_FLAT: i32 = 10;
 const ART: i32 = 192;
 const THUMB: i32 = 38;
 const LIST: i32 = 58;
@@ -63,6 +63,8 @@ const MENU: i32 = 210;
 const ITEM: i32 = 34;
 
 const TEXT: u32 = 0xf4f5f8;
+/// Less important text on the notch.
+const FAINT: u32 = 0xa9aab4;
 
 const EVENT: u32 = WM_APP + 1;
 /// Sent by a second copy of the app: show yourself instead.
@@ -76,8 +78,10 @@ const REST: usize = 3;
 const WATCH: usize = 4;
 const PEEK: usize = 5;
 const TOAST: usize = 6;
+const DANCE: usize = 7;
+const TELL: usize = 8;
 
-/// How long the mouse rests on the tab before the panel comes out, so that passing by (or
+/// How long the mouse rests on the notch before the panel comes out, so that passing by (or
 /// using the scroll bar beneath) doesn't open it.
 const DWELL: u32 = 110;
 /// The same at the top, where the mouse has more to do.
@@ -88,11 +92,15 @@ const LINGER: Duration = Duration::from_millis(450);
 const TYPING: Duration = Duration::from_secs(10);
 /// How long the panel waits for the mouse after it was opened without it.
 const WELCOME: u64 = 8000;
+/// For moving the open panel to its place.
 const SLIDE: Duration = Duration::from_millis(230);
+
+/// Windows' number for "the display went on or off".
+const DISPLAY: GUID = GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
 
 const CLASS: PCWSTR = w!("SideTunePanel");
 const TAB_CLASS: PCWSTR = w!("SideTuneTab");
-/// Start as only the tab, for starting with Windows.
+/// Start as only the notch, for starting with Windows.
 const QUIET: &str = "--quiet";
 
 const SEARCH_HINT: &str = "Search songs";
@@ -117,6 +125,8 @@ struct Cover {
     url: String,
     big: Picture,
     small: Picture,
+    /// For the notch: at rest, beside a name, and on the way to the panel.
+    notch: [Picture; 3],
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -339,22 +349,18 @@ impl Covers {
     }
 }
 
-/// Where the window goes.
+/// Where things go.
 struct Spots {
-    /// Its top left corner when open, and when it has left.
+    /// The open panel's top left corner.
     home: (i32, i32),
-    away: (i32, i32),
     size: (i32, i32),
-    tab: Rc,
-    /// Another screen starts at this edge, so the panel fades instead of sliding over it.
-    fade: bool,
+    /// The middle of the notch, on the edge of the screen.
+    middle: (i32, i32),
 }
 
-/// A move in progress.
+/// The open panel on its way to another place.
 struct Glide {
     from: (i32, i32),
-    /// How solid the panel was.
-    solid: f32,
     began: Instant,
 }
 
@@ -403,13 +409,13 @@ struct App {
     glide: Option<Glide>,
     /// Where the panel is now.
     xy: (i32, i32),
-    /// 1 is solid, 0 is invisible.
-    solid: f32,
+    /// Windows makes its corners round. (Before Windows 11 it doesn't.)
+    rounded: bool,
     watch: Watch,
     /// The search box was last used then.
     typed: Option<Instant>,
-    /// Sent away with Esc: the mouse resting on it doesn't call it back.
-    dismissed: bool,
+    /// Sent away with Esc, while the mouse was here: resting there, it doesn't call it back.
+    dismissed: Option<POINT>,
     /// Being dragged to another place.
     moving: bool,
     /// The mouse's last known place on the screen.
@@ -421,8 +427,22 @@ struct App {
     hidden: bool,
     panel_on: bool,
     tab_on: bool,
-    /// What the tab shows: where, its light's height, and its colour.
-    tab_drawn: Option<(Rc, i32, u32)>,
+
+    notch: Notch,
+    /// The mouse is on the notch.
+    hovering: bool,
+    /// The song began while the panel was away, and nobody has seen its name yet.
+    fresh: bool,
+    /// The notch shows its name.
+    telling: bool,
+    /// The sound bars are moving.
+    dancing: bool,
+    levels: Arc<Levels>,
+    /// The display is on.
+    awake: bool,
+    /// Stands for a missing cover on the notch.
+    blank: Picture,
+    started: Instant,
 
     page: Page,
     /// The pages behind this one, with how far they were scrolled. The song is behind them all.
@@ -869,59 +889,70 @@ impl App {
     fn spots(&mut self) -> Spots {
         let work = self.work();
         let (w, h, gap) = (self.px(WIDTH), self.px(HEIGHT), self.px(GAP));
-        let (long, thin) = (self.px(TAB_H), self.px(TAB_W));
         let y = self.top.min(work.bottom - h - gap).max(work.top + gap);
-        let at_side = |x: i32| Rc { x, y: y + (h - long) / 2, w: thin, h: long };
-        // Where it goes, just past the edge there, which way is out, and the tab.
-        let (home, past, out, tab) = match self.edge {
-            Edge::Left => ((work.left + gap, y), (work.left - 2, y + h / 2), (-1, 0), at_side(work.left)),
-            Edge::Right => ((work.right - w - gap, y), (work.right + 1, y + h / 2), (1, 0), at_side(work.right - thin)),
+        let (home, middle) = match self.edge {
+            Edge::Left => ((work.left + gap, y), (work.left, y + h / 2)),
+            Edge::Right => ((work.right - w - gap, y), (work.right, y + h / 2)),
             Edge::Top => {
                 let x = self.left.min(work.right - w - gap).max(work.left + gap);
-                let tab = Rc { x: x + (w - long) / 2, y: work.top, w: long, h: self.px(TAB_FLAT) };
-                ((x, work.top + gap), (x + w / 2, work.top - 2), (0, -1), tab)
+                ((x, work.top + gap), (x + w / 2, work.top))
             }
         };
-        let fade = unsafe { !MonitorFromPoint(POINT { x: past.0, y: past.1 }, MONITOR_DEFAULTTONULL).is_invalid() };
-        let far = |size: i32| if fade { gap } else { size + gap };
-        Spots { home, away: (home.0 + out.0 * far(w), home.1 + out.1 * far(h)), size: (w, h), tab, fade }
+        Spots { home, size: (w, h), middle }
     }
 
     // ---- coming and going ----
 
     /// Sizes and places everything again. A slide in progress goes on, and so does a drag.
     fn fit(&mut self) {
+        if self.notch.panel.is_some() {
+            self.arrive();
+        }
         let s = self.spots();
         if self.glide.is_none() && !self.moving {
-            self.xy = if self.open { s.home } else { s.away };
+            self.xy = s.home;
         }
         unsafe {
             _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), self.xy.0, self.xy.1, s.size.0, s.size.1, SWP_NOACTIVATE);
-            let f = self.place(Hit::Field);
-            let line = self.px(18);
-            _ = SetWindowPos(self.edit, None, f.x + self.px(36), f.y + (f.h - line) / 2, f.w - self.px(36 + 34), line, SWP_NOACTIVATE | SWP_NOZORDER);
+            let r = self.typing_place();
+            _ = SetWindowPos(self.edit, None, r.x, r.y, r.w, r.h, SWP_NOACTIVATE | SWP_NOZORDER);
         }
-        self.tab_drawn = None;
         self.sync();
-        self.draw_tab();
+        let to = self.pose();
+        self.notch.jump(to);
+        self.nudge();
         self.redraw();
+    }
+
+    /// Where the text in the search box is: a window of its own.
+    fn typing_place(&self) -> Rc {
+        let (f, h) = (self.place(Hit::Field), self.px(18));
+        Rc { x: f.x + self.px(36), y: f.y + (f.h - h) / 2, w: f.w - self.px(36 + 34), h }
     }
 
     /// Shows or hides the two windows as things stand.
     fn sync(&mut self) {
-        let panel = !self.hidden && (self.open || self.glide.is_some());
-        let tab = !self.hidden && !(self.open && self.glide.is_none());
+        let grows = self.notch.panel.is_some();
+        let panel = !self.hidden && self.open;
+        let tab = !self.hidden && (!self.open || grows);
         unsafe {
             if tab != self.tab_on {
                 self.tab_on = tab;
-                self.draw_tab();
+                if !grows {
+                    self.nudge();
+                }
                 _ = ShowWindow(self.tab, if tab { SW_SHOWNA } else { SW_HIDE });
             }
             if panel != self.panel_on {
                 self.panel_on = panel;
+                if panel {
+                    // While the notch grows, it's already there but can't be seen. (At zero it
+                    // wouldn't get the mouse either.)
+                    _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), if grows { 1 } else { 255 }, LWA_ALPHA);
+                }
                 _ = ShowWindow(self.hwnd, if panel { SW_SHOWNA } else { SW_HIDE });
                 if panel {
-                    // Now, so that it doesn't slide in with an old picture.
+                    // Now, so that it doesn't appear with an old picture.
                     let dc = GetDC(Some(self.hwnd));
                     self.paint(dc);
                     ReleaseDC(Some(self.hwnd), dc);
@@ -930,26 +961,21 @@ impl App {
         }
     }
 
+    /// Moves the open panel to its place.
     fn slide(&mut self) {
-        if !self.panel_on {
-            let s = self.spots();
-            (self.xy, self.solid) = (s.away, if s.fade { 0.0 } else { 1.0 });
-            unsafe {
-                _ = SetWindowPos(self.hwnd, None, self.xy.0, self.xy.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
-                _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), (self.solid * 255.0) as u8, LWA_ALPHA);
-            }
-        }
-        self.glide = Some(Glide { from: self.xy, solid: self.solid, began: Instant::now() });
-        self.sync();
+        self.glide = Some(Glide { from: self.xy, began: Instant::now() });
         self.step();
     }
 
     fn reveal(&mut self) {
         self.peeking = false;
-        self.dismissed = false;
+        self.dismissed = None;
+        (self.hovering, self.fresh, self.telling) = (false, false, false);
         if !self.open {
             self.open = true;
-            self.slide();
+            self.xy = self.spots().home;
+            unsafe { _ = SetWindowPos(self.hwnd, None, self.xy.0, self.xy.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
+            self.grow();
             if let Some(t) = &self.toast {
                 unsafe { SetTimer(Some(self.hwnd), TOAST, t.ms, None) };
             }
@@ -983,26 +1009,27 @@ impl App {
                 _ = SetForegroundWindow(self.before);
             }
         }
-        self.slide();
+        self.glide = None;
+        self.grow();
     }
 
     /// Esc: leave now, even with the mouse on the panel.
     fn dismiss(&mut self) {
         if !self.pinned && self.open {
-            self.dismissed = true;
+            self.dismissed = Some(self.mouse());
             self.conceal();
         }
     }
 
-    /// The mouse is on the panel. If it was leaving, it comes back.
+    /// The mouse is on the panel. If that was leaving, it comes back.
     fn caught(&mut self) {
-        if !self.open && !self.dismissed {
+        if !self.open && self.dismissed.is_none() {
             self.reveal();
         }
     }
 
     fn busy(&self) -> bool {
-        self.glide.is_some() || self.scroll != self.scroll_to || self.pull() != 0
+        self.glide.is_some() || self.tab_on && self.notch.moving() || self.scroll != self.scroll_to || self.pull() != 0
     }
 
     /// Which way the list scrolls, if a song is dragged to the end of what's visible.
@@ -1022,30 +1049,18 @@ impl App {
     /// The next frame of whatever is moving.
     fn step(&mut self) {
         if let Some(g) = &self.glide {
-            let (from, solid, t) = (g.from, g.solid, (g.began.elapsed().as_secs_f32() / SLIDE.as_secs_f32()).min(1.0));
-            let s = self.spots();
-            let to = if self.open { s.home } else { s.away };
+            let (from, t) = (g.from, (g.began.elapsed().as_secs_f32() / SLIDE.as_secs_f32()).min(1.0));
+            let to = self.spots().home;
             let ease = 1.0 - (1.0 - t).powi(3);
             let go = |a: i32, b: i32| a + ((b - a) as f32 * ease).round() as i32;
             self.xy = (go(from.0, to.0), go(from.1, to.1));
-            self.solid = if !s.fade { 1.0 } else { solid + (if self.open { 1.0 } else { 0.0 } - solid) * ease };
-            unsafe {
-                _ = SetWindowPos(self.hwnd, None, self.xy.0, self.xy.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
-                _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), (self.solid * 255.0) as u8, LWA_ALPHA);
-            }
+            unsafe { _ = SetWindowPos(self.hwnd, None, self.xy.0, self.xy.1, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) };
             if t >= 1.0 {
                 self.glide = None;
-                if !self.open {
-                    self.menu = None;
-                    // Next time, start from the song playing.
-                    if self.song().is_some() {
-                        self.visit(Page::Home);
-                    } else if self.page == Page::Name {
-                        self.back();
-                    }
-                }
-                self.sync();
             }
+        }
+        if self.tab_on && self.notch.moving() {
+            self.frame();
         }
         if self.scroll != self.scroll_to {
             self.scroll += (self.scroll_to - self.scroll) * 0.28;
@@ -1089,8 +1104,21 @@ impl App {
         }
     }
 
-    /// The mouse is on the tab: come out if it stays there.
+    /// The mouse is on the notch, which swells a little. The panel comes out if it stays there.
     fn near_tab(&mut self) {
+        let p = self.mouse;
+        // (Windows also tells when the notch comes under a mouse that doesn't move.)
+        if self.open || self.dismissed == Some(p) || !self.notch_zone().has(p.x, p.y) {
+            return;
+        }
+        if self.lingers() {
+            return self.caught();
+        }
+        if !std::mem::replace(&mut self.hovering, true) {
+            let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: self.tab, dwHoverTime: 0 };
+            unsafe { _ = TrackMouseEvent(&mut t) };
+            self.nudge();
+        }
         if !self.peeking {
             self.peeking = true;
             let rest = if self.edge == Edge::Top { DWELL_TOP } else { DWELL };
@@ -1098,31 +1126,24 @@ impl App {
         }
     }
 
+    /// The mouse isn't on the notch any more.
+    fn off_tab(&mut self) {
+        self.hovering = false;
+        self.nudge();
+    }
+
     fn peek(&mut self) {
         unsafe { _ = KillTimer(Some(self.hwnd), PEEK) };
         let p = self.mouse();
         // Not while something is being dragged past.
         let held = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0);
-        if std::mem::take(&mut self.peeking) && !held && self.spots().tab.has(p.x, p.y) {
-            self.reveal();
-        }
-    }
-
-    fn draw_tab(&mut self) {
-        let color = if self.song().is_none() { 0x8a8b95 } else if self.paused { draw::mix(0x5b5c66, self.look.accent, 0.55) } else { self.look.accent };
-        let done = if self.song().is_none() { 0.0 } else { self.progress() };
-        let r = self.spots().tab;
-        let new = Some((r, (done * self.px(TAB_H) as f32) as i32, color));
-        if !self.tab_on || new == self.tab_drawn {
+        if !std::mem::take(&mut self.peeking) {
             return;
         }
-        self.tab_drawn = new;
-        unsafe {
-            let dc = GetDC(None);
-            if let Ok(mut c) = Canvas::new(dc, r.w, r.h) {
-                c.show_tab(self.tab, (r.x, r.y), self.edge, done, color);
-            }
-            ReleaseDC(None, dc);
+        if !self.notch_zone().has(p.x, p.y) {
+            self.off_tab();
+        } else if !held {
+            self.reveal();
         }
     }
 
@@ -1139,8 +1160,9 @@ impl App {
             _ = InvalidateRect(Some(self.edit), None, true);
         }
         self.look = look;
+        self.make_blank();
         self.redraw();
-        self.draw_tab();
+        self.nudge();
     }
 
     // ---- searching ----
@@ -1428,6 +1450,8 @@ impl App {
         self.pos = Duration::ZERO;
         self.base = Duration::ZERO;
         self.asked_ahead.clear();
+        // Its name appears on the notch if the panel is away.
+        (self.fresh, self.telling) = (!self.open, false);
         let Some(song) = self.song().cloned() else { return };
         self.buf = self.ahead.take().and_then(|(id, b)| {
             if id == song.id {
@@ -1451,10 +1475,12 @@ impl App {
             return;
         }
         let (hwnd, size, small, w, h) = (self.hwnd.0 as isize, self.px(ART), self.px(THUMB), self.px(WIDTH), self.px(HEIGHT));
+        let [rest, card] = notch::cover_sizes(self.dpi as f32 / 96.0);
         spawn_com(move || {
             if let Some(big) = cover(&url, size) {
                 let look = Look::new(Some(&big), w, h);
-                post(hwnd, Event::Art(Box::new(Cover { small: big.small(small), big, url }), look));
+                let notch = [rest, card, size / 2].map(|s| big.small(s));
+                post(hwnd, Event::Art(Box::new(Cover { small: big.small(small), notch, big, url }), look));
             }
         });
     }
@@ -1509,7 +1535,7 @@ impl App {
         }
         let no = self.play_no;
         player.set_volume(self.loudness());
-        player.append(source);
+        player.append(Meter::new(source, self.levels.clone()));
         player.append(EmptyCallback::new(Box::new(move || post(hwnd, Event::Ended(no)))));
         self.player = Some(player);
         unsafe { SetTimer(Some(self.hwnd), TICK, 500, None) };
@@ -1587,7 +1613,7 @@ impl App {
             None if !self.paused && !self.loading => self.load(self.base),
             None => {}
         }
-        self.draw_tab();
+        self.nudge();
         self.redraw();
     }
 
@@ -1627,7 +1653,11 @@ impl App {
             if self.panel_on {
                 self.redraw();
             } else {
-                self.draw_tab();
+                self.nudge();
+            }
+            // Its cover should be there, but it doesn't wait forever.
+            if self.fresh && (self.art().is_some() || self.pos.as_millis() > 1500) {
+                self.tell_name();
             }
         }
         // Fetch the next song early, so it starts without a gap and Next is quick.
@@ -2279,7 +2309,7 @@ extern "system" fn edit_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: us
     }
 }
 
-/// The slim tab at the edge of the screen.
+/// The notch at the edge of the screen.
 extern "system" fn tab_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -2293,6 +2323,12 @@ extern "system" fn tab_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 });
                 LRESULT(0)
             }
+            WM_MOUSELEAVE => {
+                with(|a| a.off_tab());
+                LRESULT(0)
+            }
+            // While it grows, the mouse is already on the panel behind it.
+            WM_NCHITTEST if with(|a| a.open) == Some(true) => LRESULT(HTTRANSPARENT as isize),
             WM_LBUTTONDOWN => {
                 with(|a| a.reveal());
                 LRESULT(0)
@@ -2318,7 +2354,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let e = Box::from_raw(lp.0 as *mut Event);
                 with(|a| {
                     a.event(*e);
-                    a.draw_tab();
+                    a.nudge();
                 })
             }
             KEY => with(|a| a.key(wp.0 as u16, true)),
@@ -2355,6 +2391,8 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 WATCH => a.watch(),
                 PEEK => a.peek(),
                 TOAST => a.hush(),
+                DANCE => a.dance(),
+                TELL => a.told(),
                 _ => a.rest(),
             }),
             WM_LBUTTONDOWN => with(|a| a.mouse_down(x, y)),
@@ -2413,6 +2451,9 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_ENTERSIZEMOVE => with(|a| {
                 a.moving = true;
                 a.glide = None;
+                if a.notch.panel.is_some() {
+                    a.arrive();
+                }
             }),
             WM_MOVE => with(|a| {
                 if a.moving {
@@ -2448,6 +2489,11 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 a.roll(a.scroll_to * a.dpi as f32 / old as f32, true);
             }),
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => with(|a| a.fit()),
+            // The display went on or off. (That's the only news asked for.)
+            WM_POWERBROADCAST if wp.0 as u32 == PBT_POWERSETTINGCHANGE => with(|a| {
+                a.awake = (lp.0 as *const POWERBROADCAST_SETTING).as_ref().is_none_or(|s| s.Data[0] != 0);
+                a.nudge();
+            }),
             WM_DESTROY => {
                 with(|a| {
                     a.save();
@@ -2511,7 +2557,7 @@ pub fn run() -> Result<()> {
         SendMessageW(edit, EM_LIMITTEXT, Some(WPARAM(200)), None);
         _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
         let corners = DWMWCP_ROUND;
-        _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const corners).cast(), 4);
+        let rounded = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const corners).cast(), 4).is_ok();
 
         let (library, trouble) = Library::open(library::file());
         let mut app = App {
@@ -2529,10 +2575,10 @@ pub fn run() -> Result<()> {
             open: false,
             glide: None,
             xy: (0, 0),
-            solid: 0.0,
+            rounded,
             watch: Watch::default(),
             typed: None,
-            dismissed: false,
+            dismissed: None,
             moving: false,
             mouse: POINT { x: i32::MIN, y: i32::MIN },
             peeking: false,
@@ -2540,7 +2586,15 @@ pub fn run() -> Result<()> {
             hidden: false,
             panel_on: false,
             tab_on: false,
-            tab_drawn: None,
+            notch: Notch::new(tab),
+            hovering: false,
+            fresh: false,
+            telling: false,
+            dancing: false,
+            levels: Arc::default(),
+            awake: true,
+            blank: Picture { size: 1, pixels: vec![0] },
+            started: Instant::now(),
             page: Page::Home,
             trail: vec![],
             scroll: 0.0,
@@ -2603,6 +2657,7 @@ pub fn run() -> Result<()> {
         }
         APP.with(|a| *a.borrow_mut() = Some(app));
         SetTimer(Some(hwnd), FULLSCREEN, 1000, None);
+        _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &DISPLAY, DEVICE_NOTIFY_WINDOW_HANDLE);
         if !quiet {
             focus_search(hwnd);
         }

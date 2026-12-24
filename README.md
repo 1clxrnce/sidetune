@@ -4,14 +4,18 @@ A tiny music player that lives at the edge of your Windows screen. Search a song
 and similar songs keep playing after it. Line up what comes next, like songs, and make
 playlists. No browser inside, no account, no API key.
 
-At rest it's only a slim tab at the left, the top or the right of the screen. Point at the
-tab and the player slides in; move away and it slides out again. The music keeps playing.
+At rest it's only a small notch at the left, the top or the right of the screen. Point at
+the notch and it grows into the player; move away and it shrinks again. The music keeps
+playing.
+
+While a song plays, the notch shows its cover, how much of it has played, and bars that move
+with the music. When the next song begins, the notch tells you its name for a moment.
 
 ## Using it
 
 | Do this | To |
 | --- | --- |
-| Point at the tab (or click it) | Bring the player out |
+| Point at the notch (or click it) | Bring the player out |
 | Move the mouse away, or press Esc | Send it back; music goes on |
 | Type and press Enter | Search songs |
 | Click a result, or ↓ ↑ then Enter | Play it |
@@ -25,9 +29,11 @@ tab and the player slides in; move away and it slides out again. The music keeps
 | Press Space (after clicking a result) | Play or pause |
 | Click ⋯ at the top | Keep it open, start with Windows, choose the edge, or quit |
 
-It stays out while you type, and for a few seconds after. It hides itself, tab and all,
-while something is full screen. The tab's light shows how much of the song has played. The
-colours come from the album cover.
+It stays out while you type, and for a few seconds after. It hides itself, notch and all,
+while something is full screen. The colours come from the album cover.
+
+At the top, the notch lies over the title bars of other windows. If it's in the way there,
+drag the player along the edge, and the notch goes with it.
 
 ## The queue
 
@@ -68,8 +74,9 @@ seeking against the real service.
 - `src/queue.rs` decides what plays next.
 - `src/library.rs` keeps the liked songs and playlists.
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
-  what it looks like.
-- `src/draw.rs` draws it with plain Windows calls, and picks its colours from the cover.
+  what it looks like, and `src/app/edge.rs` tells the notch what to show.
+- `src/notch.rs` draws the notch and moves it. `src/meter.rs` listens to the song for its bars.
+- `src/draw.rs` draws it all with plain Windows calls, and picks the colours from the cover.
 
 The approach (which requests to make, and playing them through rodio) comes from
 [ytm-rs / Aeri](https://github.com/grapedjuice/ytm-rs). The code here is its own.

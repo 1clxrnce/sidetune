@@ -3,6 +3,8 @@
 mod app;
 mod draw;
 mod library;
+mod meter;
+mod notch;
 mod queue;
 mod stream;
 mod yt;

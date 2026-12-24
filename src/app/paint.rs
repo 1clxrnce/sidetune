@@ -7,25 +7,49 @@ const INK: u32 = 0x17171d;
 
 impl App {
     pub(super) fn paint(&self, dc: HDC) {
-        let Ok(mut c) = Canvas::new(dc, self.px(WIDTH), self.px(HEIGHT)) else { return };
+        if let Ok(mut c) = Canvas::new(dc, self.px(WIDTH), self.px(HEIGHT)) {
+            self.paint_on(&mut c, false);
+            c.show(dc);
+        }
+    }
+
+    /// Paints everything but the text in the search box, which is a window of its own. With
+    /// `bare` the song's cover is missing.
+    pub(super) fn paint_on(&self, c: &mut Canvas, bare: bool) {
         c.fill(&self.look.back);
-        self.paint_top(&mut c);
+        self.paint_top(c);
         match self.page {
-            Page::Home if self.song().is_none() => self.paint_welcome(&mut c),
-            Page::Home => self.paint_song(&mut c),
-            Page::Results => self.paint_results(&mut c),
-            Page::Queue => self.paint_queue(&mut c),
-            Page::Library | Page::Choose => self.paint_rows(&mut c),
-            Page::Songs(place) => self.paint_songs(&mut c, place),
-            Page::Name => self.paint_name(&mut c),
-            Page::Options => self.paint_options(&mut c),
+            Page::Home if self.song().is_none() => self.paint_welcome(c),
+            Page::Home => self.paint_song(c, bare),
+            Page::Results => self.paint_results(c),
+            Page::Queue => self.paint_queue(c),
+            Page::Library | Page::Choose => self.paint_rows(c),
+            Page::Songs(place) => self.paint_songs(c, place),
+            Page::Name => self.paint_name(c),
+            Page::Options => self.paint_options(c),
         }
         if self.mini() {
-            self.paint_mini(&mut c);
+            self.paint_mini(c);
         }
-        self.paint_toast(&mut c);
-        self.paint_menu(&mut c);
-        c.show(dc);
+        self.paint_toast(c);
+        self.paint_menu(c);
+    }
+
+    /// The text in the search box, where Windows draws it.
+    pub(super) fn paint_typed(&self, c: &Canvas) {
+        let (mut text, r) = ([0u16; 256], self.typing_place());
+        let mut inner = RECT::default();
+        let n = unsafe {
+            SendMessageW(self.edit, EM_GETRECT, None, Some(LPARAM(&raw mut inner as isize)));
+            GetWindowTextW(self.edit, &mut text)
+        } as usize;
+        let (text, color) = if n == 0 { (HINT.get().encode_utf16().collect(), draw::hint(self.look.field)) } else { (text[..n].to_vec(), TEXT) };
+        c.text_at(&text, (r.x + inner.left, r.y + inner.top), r, self.fonts.text, color);
+    }
+
+    /// Where the song's cover is.
+    pub(super) fn art_place(&self) -> Rc {
+        self.rc((WIDTH - ART) / 2, 64, ART, ART)
     }
 
     pub(super) fn progress(&self) -> f32 {
@@ -104,7 +128,7 @@ impl App {
     }
 
     /// The current song's cover, unless what's here is still the last song's.
-    fn art(&self) -> Option<&Cover> {
+    pub(super) fn art(&self) -> Option<&Cover> {
         self.art.as_deref().filter(|a| self.song().is_some_and(|s| s.thumb == a.url))
     }
 
@@ -113,13 +137,14 @@ impl App {
         if self.trouble.is_empty() { (self.song().map_or("", |s| &s.artist), self.look.dim) } else { (&self.trouble, self.look.accent) }
     }
 
-    fn paint_song(&self, c: &mut Canvas) {
+    fn paint_song(&self, c: &mut Canvas, bare: bool) {
         let Some(song) = self.song() else { return };
         let (f, dim) = (&self.fonts, self.look.dim);
-        let art = self.rc((WIDTH - ART) / 2, 64, ART, ART);
-        let radius = self.px(14) as f32;
-        c.shadow(Rc { y: art.y + self.px(6), ..art }, radius, self.px(26), 0.45);
-        self.paint_cover(c, art, radius, self.art().map(|a| &a.big));
+        if !bare {
+            let (art, radius) = (self.art_place(), self.px(14) as f32);
+            c.shadow(Rc { y: art.y + self.px(6), ..art }, radius, self.px(26), 0.45);
+            self.paint_cover(c, art, radius, self.art().map(|a| &a.big));
+        }
 
         c.text(&song.title, self.rc(20, 269, WIDTH - 40, 24), f.title, TEXT, Align::Center);
         let (about, color) = self.about();

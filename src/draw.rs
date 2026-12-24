@@ -3,7 +3,7 @@
 
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
+use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect};
 use windows::core::PCWSTR;
 
 pub const WHITE: u32 = 0xffffff;
@@ -52,6 +52,12 @@ impl Rc {
     /// The same rectangle with `by` more on every side.
     pub fn grown(&self, by: i32) -> Rc {
         Rc { x: self.x - by, y: self.y - by, w: self.w + 2 * by, h: self.h + 2 * by }
+    }
+
+    /// What of it is inside a window of this size.
+    pub fn within(&self, w: i32, h: i32) -> Rc {
+        let (x, y) = (self.x.clamp(0, w), self.y.clamp(0, h));
+        Rc { x, y, w: (self.x + self.w).clamp(x, w) - x, h: (self.y + self.h).clamp(y, h) - y }
     }
 
     /// A square of `size` in the middle.
@@ -139,15 +145,25 @@ impl Picture {
         let pixels = (0..size * size).map(|i| pack(self.average(part(i % size), part(i / size)))).collect();
         Picture { size, pixels }
     }
+
+    /// The colour at a place between pixels.
+    pub fn between(&self, x: f32, y: f32) -> u32 {
+        let last = self.size - 1;
+        let (x, y) = (x.clamp(0.0, last as f32), y.clamp(0.0, last as f32));
+        let (left, top) = (x as i32, y as i32);
+        let at = |x: i32, y: i32| self.pixels[(y.min(last) * self.size + x.min(last)) as usize];
+        let across = |y: i32| mix(at(left, y), at(left + 1, y), x - left as f32);
+        mix(across(top), across(top + 1), y - top as f32)
+    }
 }
 
 // ---- colours ----
 
-fn rgb(c: u32) -> [f32; 3] {
+pub fn rgb(c: u32) -> [f32; 3] {
     [16, 8, 0].map(|s| (c >> s & 0xff) as f32)
 }
 
-fn pack(c: [f32; 3]) -> u32 {
+pub fn pack(c: [f32; 3]) -> u32 {
     c.iter().fold(0, |all, v| all << 8 | v.clamp(0.0, 255.0) as u32)
 }
 
@@ -276,8 +292,8 @@ pub struct Canvas {
     bitmap: HBITMAP,
     old: HGDIOBJ,
     bits: *mut u32,
-    w: i32,
-    h: i32,
+    pub w: i32,
+    pub h: i32,
     clip: Rc,
 }
 
@@ -297,7 +313,17 @@ impl Canvas {
         }
     }
 
-    fn pixels(&mut self) -> &mut [u32] {
+    /// One that has nothing to copy its format from.
+    pub fn on_screen(w: i32, h: i32) -> windows::core::Result<Canvas> {
+        unsafe {
+            let dc = GetDC(None);
+            let c = Canvas::new(dc, w, h);
+            ReleaseDC(None, dc);
+            c
+        }
+    }
+
+    pub fn pixels(&mut self) -> &mut [u32] {
         // SAFETY: the bitmap is w*h 32-bit pixels and lives as long as `self`; GDI's
         // batched drawing is flushed before the memory is touched.
         unsafe {
@@ -422,46 +448,51 @@ impl Canvas {
         }
     }
 
+    /// Text that begins at `at`, and is cut off at the end of `r`.
+    pub fn text_at(&self, s: &[u16], at: (i32, i32), r: Rc, font: HFONT, color: u32) {
+        let r = RECT { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h };
+        unsafe {
+            SelectObject(self.dc, font.into());
+            SetTextColor(self.dc, colorref(color));
+            _ = ExtTextOutW(self.dc, at.0, at.1, ETO_CLIPPED, Some(&r), PCWSTR(s.as_ptr()), s.len() as u32, None);
+        }
+    }
+
     pub fn show(&self, to: HDC) {
         unsafe { _ = BitBlt(to, 0, 0, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY) };
     }
 
-    /// Draws the slim tab that stays at an edge of the screen, and hands it to its window.
-    /// `done` is how much of the song has played.
-    pub fn show_tab(&mut self, window: HWND, at: (i32, i32), edge: Edge, done: f32, color: u32) {
-        let (w, h) = (self.w, self.h);
-        // Seen from the edge of the screen: how deep it is, and how long.
-        let (deep, long) = if edge == Edge::Top { (h, w) } else { (w, h) };
-        let unit = long as f32 / 104.0;
-        // It runs on past the edge, so only its inner corners are round.
-        let tab = Rc { x: -deep, y: 0, w: 2 * deep - (2.0 * unit) as i32, h: long };
-        let thick = (3.0 * unit).round() as i32;
-        let line = Rc { x: thick, y: (14.0 * unit) as i32, w: thick, h: long - 2 * (14.0 * unit) as i32 };
-        let (in_tab, in_line) = (rounded(tab, 7.0 * unit), rounded(line, thick as f32));
-        let rest = mix(0x4a4b54, color, 0.3);
-        self.each(Rc { x: 0, y: 0, w, h }, |p, x, y| {
-            // From the edge inwards, and along it: from the bottom up, or from the left.
-            let (x, y) = match edge {
-                Edge::Left => (x, h - 1 - y),
-                Edge::Right => (w - 1 - x, h - 1 - y),
-                Edge::Top => (y, x),
-            };
-            let edge = in_tab(x - tab.x, y - tab.y);
-            let cover = (0.5 - edge).clamp(0.0, 1.0);
-            // A faint light rim keeps it visible on dark windows.
-            let mut c = mix(0x15151b, WHITE, 0.26 * (1.0 - (edge + 1.0).abs()).clamp(0.0, 1.0));
-            let on = (0.5 - in_line(x - line.x, y - line.y)).clamp(0.0, 1.0);
-            let lit = (line.h as f32 * done - (y - line.y) as f32).clamp(0.0, 1.0);
-            c = mix(c, mix(rest, color, lit), on);
-            // Never fully see-through, so that the mouse finds all of it.
-            let a = (cover * 0.92).max(1.0 / 255.0);
-            *p = pack(rgb(c).map(|v| v * a)) | ((a * 255.0) as u32) << 24;
-        });
+    /// Hands the top left part of the canvas to a layered window at `at`, with how solid each
+    /// pixel is. If only a part has changed, that's `only`.
+    pub fn layer(&self, window: HWND, at: Rc, only: Option<Rc>) {
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let (to, from, size) = (POINT { x: at.x, y: at.y }, POINT::default(), SIZE { cx: at.w, cy: at.h });
+        let dirty = only.map(|r| RECT { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h });
+        let info = UPDATELAYEREDWINDOWINFO {
+            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            pptDst: &to,
+            psize: &size,
+            hdcSrc: self.dc,
+            pptSrc: &from,
+            pblend: &blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: dirty.as_ref().map_or(std::ptr::null(), |r| r),
+            ..Default::default()
+        };
         unsafe {
             _ = GdiFlush();
-            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-            _ = UpdateLayeredWindow(window, None, Some(&POINT { x: at.0, y: at.1 }), Some(&SIZE { cx: w, cy: h }), Some(self.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+            _ = UpdateLayeredWindowIndirect(window, &info);
         }
+    }
+
+    /// How wide a line of text is.
+    pub fn width(&self, s: &str, font: HFONT) -> i32 {
+        let (s, mut size) = (s.encode_utf16().collect::<Vec<_>>(), SIZE::default());
+        unsafe {
+            SelectObject(self.dc, font.into());
+            _ = GetTextExtentPoint32W(self.dc, &s, &mut size);
+        }
+        size.cx
     }
 }
 
