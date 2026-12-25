@@ -1,0 +1,3 @@
+# Windows' C runtime goes into the app, so that it starts on any PC, with nothing to install first.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

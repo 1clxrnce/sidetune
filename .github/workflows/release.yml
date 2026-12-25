@@ -1,0 +1,45 @@
+# Builds SideTune.exe and puts it on the Releases page whenever a version tag, such as v0.10.2, is pushed.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag has to be the version in Cargo.toml
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+
+      - name: Build
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --release --locked
+
+      # The tests that ask YouTube are left out: it often turns GitHub's computers away.
+      - name: Test
+        run: |
+          cargo +stable test --release --locked -- --skip yt:: --skip stream::
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp target/release/sidetune.exe SideTune.exe
+          {
+            echo "Download **SideTune.exe** below, put it in a folder of its own, and open it. There's nothing to install."
+            echo
+            echo "The app isn't signed, so Windows may say that it protected your PC. Click **More info**, then **Run anyway**."
+            echo
+            echo "Made for Windows 11, 64-bit. SHA-256: \`$(sha256sum SideTune.exe | cut -d' ' -f1)\`"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" SideTune.exe --title "SideTune ${GITHUB_REF_NAME#v}" --notes-file notes.md

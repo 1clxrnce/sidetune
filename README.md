@@ -1,20 +1,64 @@
-<img src="assets/logo.png" alt="" width="96">
+<div align="center">
 
-# SideTune
+<img src="assets/readme/banner.webp" alt="SideTune: your music, tucked into the edge of your Windows screen" width="880">
 
-A tiny music player that lives at the edge of your Windows screen. Search a song or an
-artist, or paste a link, click a song, and similar ones keep playing after it. Line up what comes next, like songs, and make
-playlists. No browser inside, no account, no API key.
+<a href="https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune.exe"><img src="assets/readme/download.png" alt="Download for Windows" width="340"></a>
 
-At rest it's only a small notch at the left, the top or the right of the screen. Point at
-the notch and it grows into the player; move away and it shrinks again. The music keeps
-playing. There's also an icon beside the clock, and Ctrl+Alt+M opens the player from anywhere.
+[![Newest version](https://img.shields.io/github/v/release/1clxrnce/sidetune?label=version&labelColor=1b1628&color=5b4a8a)](https://github.com/1clxrnce/sidetune/releases/latest) ![Windows 11](https://img.shields.io/badge/Windows-11-5b4a8a?labelColor=1b1628) ![Made with Rust](https://img.shields.io/badge/made_with-Rust-5b4a8a?labelColor=1b1628)
 
-While a song plays, the notch shows its cover, how much of it has played, and bars that move
-with the music. When the next song begins, the notch tells you its name for a moment. If
-that's too much, choose the little notch, which is only a thin line, or none at all.
+</div>
+
+Search a song or an artist, or paste a link. Click a song, and similar ones keep playing after it.
+In between, SideTune is only a small notch at the left, the top or the right of the screen: point
+at it and it grows into the player, move away and it shrinks again. The music goes on.
+
+<div align="center">
+<img src="assets/readme/demo.webp" alt="The notch grows into the player when the mouse points at it, and shrinks again when the mouse leaves" width="760">
+</div>
+
+## What it does
+
+| | |
+| --- | --- |
+| **Finds anything** | Songs, artists, albums and playlists from YouTube Music, with suggestions while you type |
+| **Looks like glass** | It takes on the colours of whatever is behind it, or those of the album cover |
+| **Sounds even** | Quiet songs are raised to match the others, and songs can fade into each other |
+| **Keeps your music** | Liked songs, playlists and a queue, all on your PC. No account to make |
+| **Knows when to stop** | A sleep timer that fades the music out |
+| **Stays out of the way** | It hides itself, and Ctrl+Alt+M brings it back from any app |
+| **Weighs almost nothing** | An app of 3 MB. In lightweight mode it takes about 12 MB of memory while it plays |
+
+<div align="center">
+<img src="assets/readme/pages.webp" alt="The home page, the queue, the library and the options" width="880">
+</div>
+
+## Get it
+
+1. **[Download SideTune.exe](https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune.exe)** and put it in a folder of its own, because it keeps its settings beside it.
+2. Open it. Windows may say that it protected your PC, because the app isn't signed. Click
+   **More info**, then **Run anyway**.
+3. Point at the notch at the edge of your screen, type a song, and press Enter.
+
+There's nothing to install. To remove it, close it with ✕ and delete the folder. Your playlists are in
+`%APPDATA%\SideTune`. If you turned on "Start with Windows", turn it off first.
 
 ## Using it
+
+These few are enough to start:
+
+| Do this | To |
+| --- | --- |
+| Point at the notch | Bring the player out |
+| Move the mouse away, or press Esc | Send it back; music goes on |
+| Press Ctrl+Alt+M | Bring it out from any app, ready to type |
+| Right-click a song | Play it next, add it to the queue or a playlist, or like it |
+| Scroll over the player | Change the volume |
+| Drag an empty part of the player | Move it along the edge, or to another edge or screen |
+| Click ✕ in the corner | Close SideTune, music and all |
+
+<details>
+<summary><b>Everything you can click and press</b></summary>
+<br>
 
 | Do this | To |
 | --- | --- |
@@ -45,6 +89,12 @@ that's too much, choose the little notch, which is only a thin line, or none at 
 | Press Space (after clicking a result) | Play or pause |
 | Click ⋯ at the top | Open the options |
 | Click ✕ in the corner | Close SideTune, music and all |
+
+</details>
+
+<details>
+<summary><b>Options, glass and the notch</b></summary>
+<br>
 
 The options are a short list, and each line opens a small page:
 
@@ -78,7 +128,11 @@ At the top, the notch lies over the title bars of other windows. If it's in the 
 drag the player along the edge, and the notch goes with it. Or click ⋯, then Notch, and choose
 size S, Little, or Off. Without a notch, the icon beside the clock and Ctrl+Alt+M open the player.
 
-## Lightweight mode
+</details>
+
+<details>
+<summary><b>Lightweight mode</b></summary>
+<br>
 
 While it plays, SideTune takes about 60 MB of memory and 0.15% of the processor. With lightweight
 mode (⋯, then General) that's about 12 MB and half the work, once the player is tucked away. In
@@ -86,7 +140,11 @@ return there's no glass, the bars on the notch stand still, and less of each son
 
 On the disk it's an app of 3 MB and a few small files. Songs are never saved.
 
-## Suggestions, links and what you played
+</details>
+
+<details>
+<summary><b>Suggestions, links and what you played</b></summary>
+<br>
 
 To suggest something, YouTube Music has to know what you've typed so far. So while you type,
 the text is sent to it each time you pause, not only when you press Enter. If you don't want
@@ -101,7 +159,11 @@ The last 50 songs you played are listed too, once you've heard half a minute or 
 list is only on your PC, in `%APPDATA%\SideTune\history.json`. Right-click a song to take it
 out, or click Clear to empty the list.
 
-## The queue
+</details>
+
+<details>
+<summary><b>The queue</b></summary>
+<br>
 
 The song you click plays at once. After it come the songs you added, then the rest of the
 playlist, album or artist's songs if you started one of those, then similar songs. Clicking another song doesn't clear what
@@ -112,7 +174,11 @@ Drag your own songs in the queue to change their order, or click ✕ to take one
 After you quit, SideTune remembers the queue and where you were in the song. It never starts
 playing by itself: press play to go on. That's kept in `%APPDATA%\SideTune\last.json`.
 
-## Liked songs and playlists
+</details>
+
+<details>
+<summary><b>Liked songs and playlists</b></summary>
+<br>
 
 They're kept on your PC, in `%APPDATA%\SideTune\library.json`, so there's no account to
 make. They stay when you replace the app with a newer one. They don't sync. To have them on
@@ -124,11 +190,19 @@ if the file is ever damaged.
 
 The player's position, the notch, the options and the volume are in `SideTune.ini`, next to the app.
 
-## Building it
+</details>
+
+## For developers
+
+<details>
+<summary><b>Building it</b></summary>
+<br>
 
 ```powershell
 cargo build --release
 ```
+
+The app ends up in `target\release\sidetune.exe`.
 
 If the linker says it "cannot open file", the folder's path is too long: move the project
 somewhere short, such as `C:\dev\sidetune`.
@@ -136,7 +210,14 @@ somewhere short, such as `C:\dev\sidetune`.
 `cargo test --release` checks the queue and the library, and searching, streaming and
 seeking against the real service.
 
-## How it works
+To publish a version, raise it in `Cargo.toml` and push a tag with the same number, such as
+`v0.10.2`. GitHub then builds the app and puts it on the Releases page.
+
+</details>
+
+<details>
+<summary><b>How it works</b></summary>
+<br>
 
 - `src/yt.rs` asks YouTube Music's web API for suggestions, songs, artists, albums, playlists,
   similar songs and a song's audio link. It also reads links.
@@ -160,9 +241,13 @@ seeking against the real service.
 The approach (which requests to make, and playing them through rodio) comes from
 [ytm-rs / Aeri](https://github.com/grapedjuice/ytm-rs). The code here is its own.
 
+</details>
+
 ## Good to know
 
-This is an unofficial client. YouTube's terms don't allow playing its audio outside its own
-players, so use it at your own risk and don't publish it as a product. It can also stop
-working whenever YouTube changes something; the client details in `resolve` in `src/yt.rs`
-are the first place to look.
+This is an unofficial client, not made or approved by YouTube or Google. YouTube's terms don't allow
+playing its audio outside its own players, so use it at your own risk. It can also stop working
+whenever YouTube changes something; the client details in `resolve` in `src/yt.rs` are the first
+place to look.
+
+The songs and album covers in the pictures belong to their artists and labels.

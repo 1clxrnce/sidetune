@@ -586,9 +586,13 @@ impl Pen<'_> {
             (0..(long + 2.0 * shape.ear).ceil() as usize + 1).map(color).collect()
         });
         let base = |x: f32, y: f32| if glass.is_empty() { BLACK } else { glass[((turn(x, y).0 - first).max(0.0) as usize).min(glass.len() - 1)] };
+        // The panel's own border is left out: the outline draws it, and past the panel it would be
+        // stretched to a bright strip.
+        let line = scale.ceil() as i32 + 1;
         let fill = |x: f32, y: f32| match panel {
             Some((shot, seen)) if seen > 0.0 => {
-                let (px, py) = ((x.floor() as i32 - shot.at.0).clamp(0, shot.w - 1), (y.floor() as i32 - shot.at.1 + rise).clamp(0, shot.h - 1));
+                let px = (x.floor() as i32 - shot.at.0).clamp(line, shot.w - 1 - line);
+                let py = (y.floor() as i32 - shot.at.1 + rise).clamp(line, shot.h - 1 - line);
                 blend(if seen < 1.0 { base(x, y) } else { BLACK }, shot.pixels[(py * shot.w + px) as usize], (seen * 256.0) as u32)
             }
             _ => base(x, y),
