@@ -8,6 +8,10 @@ use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UPDATELAYEREDWINDOWINFO
 use windows::core::PCWSTR;
 
 pub const WHITE: u32 = 0xffffff;
+/// On top of the accent, or of white.
+pub const INK: u32 = 0x17171d;
+/// For what closes or removes something.
+pub const RED: u32 = 0xd9393f;
 /// The colour of the hint and icons in a search box of colour `field`.
 pub fn hint(field: u32) -> u32 {
     mix(field, WHITE, 0.8)
@@ -459,6 +463,25 @@ impl Canvas {
                 *p = mix(*p, color, c * a);
             }
         });
+    }
+
+    /// A line around a rounded rectangle, `thick` wide and inside it.
+    pub fn ring(&mut self, r: Rc, radius: f32, thick: f32, color: u32) {
+        let far = rounded(r, radius);
+        self.each(r, |p, x, y| {
+            let d = far(x, y);
+            *p = mix(*p, color, (0.5 - d).clamp(0.0, 1.0) * (0.5 + d + thick).clamp(0.0, 1.0));
+        });
+    }
+
+    /// A switch at the right end of the line `r`.
+    pub fn switch(&mut self, r: Rc, scale: f32, accent: u32, on: bool) {
+        let px = |v: f32| (v * scale).round() as i32;
+        let (w, h, gap) = (px(38.0), px(20.0), px(3.0));
+        let t = Rc { x: r.x + r.w - px(12.0) - w, y: r.y + (r.h - h) / 2, w, h };
+        self.round(t, h as f32 / 2.0, if on { accent } else { WHITE }, if on { 1.0 } else { 0.2 });
+        let d = h - 2 * gap;
+        self.round(Rc { x: if on { t.x + w - gap - d } else { t.x + gap }, y: t.y + gap, w: d, h: d }, d as f32, if on { INK } else { WHITE }, 1.0);
     }
 
     /// A soft shadow around a rounded rectangle.

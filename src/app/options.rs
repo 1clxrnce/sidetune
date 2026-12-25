@@ -409,10 +409,6 @@ impl App {
     }
 
     fn paint_switch(&self, c: &mut Canvas, r: Rc, on: bool) {
-        let (w, h, gap) = (self.px(38), self.px(20), self.px(3));
-        let t = Rc { x: r.x + r.w - self.px(12) - w, y: r.y + (r.h - h) / 2, w, h };
-        c.round(t, h as f32 / 2.0, if on { self.look.accent } else { WHITE }, if on { 1.0 } else { 0.2 });
-        let d = h - 2 * gap;
-        c.round(Rc { x: if on { t.x + w - gap - d } else { t.x + gap }, y: t.y + gap, w: d, h: d }, d as f32, if on { paint::INK } else { WHITE }, 1.0);
+        c.switch(r, self.dpi as f32 / 96.0, self.look.accent, on);
     }
 }

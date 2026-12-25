@@ -145,10 +145,10 @@ const SLIDE: Duration = Duration::from_millis(230);
 /// Windows' number for "the display went on or off".
 const DISPLAY: GUID = GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
 
-const CLASS: PCWSTR = w!("SideTunePanel");
+pub const CLASS: PCWSTR = w!("SideTunePanel");
 const TAB_CLASS: PCWSTR = w!("SideTuneTab");
 /// Start as only the notch, for starting with Windows.
-const QUIET: &str = "--quiet";
+pub const QUIET: &str = "--quiet";
 
 const SEARCH_HINT: &str = "Song, artist or link";
 
@@ -2826,6 +2826,16 @@ fn set_starts_with_windows(on: bool) {
             let v = wide(&format!("\"{}\" {QUIET}", exe.display()));
             _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(v.as_ptr().cast()), v.len() as u32 * 2);
         }
+    }
+}
+
+/// When the app is removed: Windows shouldn't look for it any more. Another copy may start
+/// with Windows as well, and that one stays.
+pub fn stop_starting(exe: &std::path::Path) {
+    let (mut text, mut size) = ([0u16; 600], 1200);
+    let found = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)).is_ok() };
+    if found && String::from_utf16_lossy(&text).to_lowercase().contains(&exe.display().to_string().to_lowercase()) {
+        set_starts_with_windows(false);
     }
 }
 

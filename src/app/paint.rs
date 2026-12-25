@@ -1,10 +1,8 @@
 //! What the panel looks like.
 
 use super::*;
+use crate::draw::{INK, RED};
 
-/// On top of the accent, or of white.
-pub(super) const INK: u32 = 0x17171d;
-const RED: u32 = 0xd9393f;
 const SHUFFLE: &str = "\u{e8b1}";
 
 impl App {

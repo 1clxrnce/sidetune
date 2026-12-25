@@ -34,13 +34,24 @@ at it and it grows into the player, move away and it shrinks again. The music go
 
 ## Get it
 
-1. **[Download SideTune.exe](https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune.exe)** and put it in a folder of its own, because it keeps its settings beside it.
-2. Open it. Windows may say that it protected your PC, because the app isn't signed. Click
-   **More info**, then **Run anyway**.
-3. Point at the notch at the edge of your screen, type a song, and press Enter.
+<img src="assets/readme/install.webp" alt="The install window, with a switch for a desktop shortcut" width="270" align="right">
 
-There's nothing to install. To remove it, close it with ✕ and delete the folder. Your playlists are in
-`%APPDATA%\SideTune`. If you turned on "Start with Windows", turn it off first.
+1. **[Download SideTune.exe](https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune.exe)** and open it.
+2. Windows may say that it protected your PC, because the app isn't signed. Click **More info**,
+   then **Run anyway**.
+3. Click **Install**. SideTune puts a shortcut on your desktop and in the Start menu, and opens.
+4. Point at the notch at the edge of your screen, type a song, and press Enter.
+
+You can delete the downloaded file after that.
+
+**Newer version?** Download it, open it, and click **Update**. Your songs, playlists and options stay.
+
+**Don't want it any more?** Remove it in Windows' Settings, under Apps, Installed apps.
+
+**Rather not install it?** Click "Just open it, don't install". It then runs from where it is, and
+keeps its settings beside it.
+
+<br clear="right">
 
 ## Using it
 
@@ -202,7 +213,8 @@ The player's position, the notch, the options and the volume are in `SideTune.in
 cargo build --release
 ```
 
-The app ends up in `target\release\sidetune.exe`.
+The app ends up in `target\release\sidetune.exe`. Opened for the first time, it offers to
+install itself; choose "Just open it" to only try it.
 
 If the linker says it "cannot open file", the folder's path is too long: move the project
 somewhere short, such as `C:\dev\sidetune`.
@@ -226,6 +238,7 @@ To publish a version, raise it in `Cargo.toml` and push a tag with the same numb
 - `src/queue.rs` decides what plays next.
 - `src/library.rs` keeps the liked songs and playlists, `src/history.rs` what you played last,
   and `src/session.rs` where you left off.
+- `src/setup.rs` installs, updates and removes the app.
 - `src/media.rs` tells Windows what plays, and gets the media keys from it.
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
   what it looks like, `src/app/typed.rs` has the suggestions and links, `src/app/artist.rs` the

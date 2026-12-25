@@ -36,7 +36,7 @@ jobs:
         run: |
           cp target/release/sidetune.exe SideTune.exe
           {
-            echo "Download **SideTune.exe** below, put it in a folder of its own, and open it. There's nothing to install."
+            echo "Download **SideTune.exe** below, open it, and click **Install**. If you have SideTune already, the same file updates it."
             echo
             echo "The app isn't signed, so Windows may say that it protected your PC. Click **More info**, then **Run anyway**."
             echo
