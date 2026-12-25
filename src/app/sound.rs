@@ -1,4 +1,4 @@
-//! How one song goes over into the next, and who's told what plays.
+//! How one song goes over into the next.
 
 use super::*;
 
@@ -58,24 +58,6 @@ impl App {
             unsafe { _ = KillTimer(Some(self.hwnd), LEFT) };
             drop(player);
             buf.cancel();
-        }
-    }
-
-    // ---- Discord ----
-
-    pub(super) fn set_discord(&mut self, on: bool) {
-        self.discord = (on && !self.discord_app.is_empty()).then(|| Discord::new(self.discord_app.clone()));
-        self.tell_discord();
-    }
-
-    pub(super) fn tell_discord(&mut self) {
-        if self.loading {
-            return;
-        }
-        let song = self.queue.now().filter(|_| !self.paused && self.player.is_some());
-        let secs = song.map_or(0.0, |s| s.secs as f32);
-        if let Some(d) = &mut self.discord {
-            d.show(song.map(|s| (s, self.pos, secs)));
         }
     }
 }

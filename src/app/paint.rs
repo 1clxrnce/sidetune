@@ -4,6 +4,7 @@ use super::*;
 
 /// On top of the accent, or of white.
 pub(super) const INK: u32 = 0x17171d;
+const RED: u32 = 0xd9393f;
 const SHUFFLE: &str = "\u{e8b1}";
 
 impl App {
@@ -86,6 +87,12 @@ impl App {
         self.icon(c, Hit::Home, "\u{e80f}", f.icon, if self.lately() { self.look.accent } else { dim });
         self.icon(c, Hit::Library, "\u{e8f1}", f.icon, if library { self.look.accent } else { dim });
         self.icon(c, Hit::More, "\u{e712}", f.icon, if self.on_options() { self.look.accent } else { dim });
+        // Red, as on any other window.
+        let (quit, on) = (self.place(Hit::Quit), self.hover == Hit::Quit);
+        if on {
+            c.round(quit, quit.h as f32 / 2.0, RED, 1.0);
+        }
+        c.text("\u{e8bb}", quit, f.icon_small, if on { WHITE } else { dim }, Align::Center);
         if let Some((title, more)) = self.title() {
             self.icon(c, Hit::Back, "\u{e72b}", f.icon_small, dim);
             let lines = if more.is_empty() { [54, 0] } else { [47, 65] };
@@ -96,7 +103,7 @@ impl App {
                 x += 46;
             }
             // Up to the first button.
-            let end = [Hit::About, Hit::Save, Hit::PlayAll, Hit::MixAll, Hit::Quit].map(|h| self.place(h)).into_iter().filter(|r| r.w > 0).map(|r| r.x).min().unwrap_or(self.px(WIDTH - 14));
+            let end = [Hit::About, Hit::Save, Hit::PlayAll, Hit::MixAll].map(|h| self.place(h)).into_iter().filter(|r| r.w > 0).map(|r| r.x).min().unwrap_or(self.px(WIDTH - 14));
             let line = |y| Rc { w: end - self.px(x + 4), ..self.rc(x, y, 0, 36) };
             c.text(&title, line(lines[0]), f.bold, TEXT, Align::Left);
             c.text(&more, line(lines[1]), f.small, dim, Align::Left);
@@ -108,11 +115,6 @@ impl App {
                 c.play(play, self.px(12) as f32, INK);
             }
             self.icon(c, Hit::About, "\u{e712}", f.icon, dim);
-            let quit = self.place(Hit::Quit);
-            if quit.w > 0 {
-                c.round(quit, quit.h as f32 / 2.0, WHITE, if self.hover == Hit::Quit { 0.2 } else { 0.1 });
-                c.text("Quit", quit, f.small, TEXT, Align::Center);
-            }
             if self.savable() {
                 let (icon, color) = if self.has_saved() { ("\u{e73e}", self.look.accent) } else { ("\u{e710}", dim) };
                 self.icon(c, Hit::Save, icon, f.icon, color);

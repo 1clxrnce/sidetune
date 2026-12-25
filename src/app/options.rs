@@ -42,7 +42,6 @@ pub(super) enum Opt {
     Autostart,
     Suggest,
     Light,
-    Discord,
     SaveLists,
     LoadLists,
     Keys,
@@ -78,8 +77,7 @@ impl App {
             Some(Group::Look) => &[Glass(Some(Strength::Clear)), Glass(Some(Strength::Medium)), Glass(Some(Strength::Frosted)), Glass(None)],
             Some(Group::Notch) => &[Edge, Style, Size, GlassNotch],
             Some(Group::General) => &[Pin, Autostart, Suggest, Light, More(Group::More)],
-            Some(Group::More) if self.discord_app.is_empty() => &[SaveLists, LoadLists, Keys],
-            Some(Group::More) => &[SaveLists, LoadLists, Discord, Keys],
+            Some(Group::More) => &[SaveLists, LoadLists, Keys],
         }
     }
 
@@ -130,7 +128,6 @@ impl App {
             }
             Opt::Even => _ = self.even.fetch_not(Relaxed),
             Opt::Light => self.set_light(!self.light),
-            Opt::Discord => self.set_discord(self.discord.is_none()),
             Opt::SaveLists => return self.ask_file(true),
             Opt::LoadLists => return self.ask_file(false),
             Opt::GlassNotch => self.set_glass_notch(!self.glass_notch),
@@ -346,7 +343,6 @@ impl App {
                 Opt::Even => ("\u{e9e9}", "Even volume"),
                 Opt::Smooth => ("\u{e8d6}", "Crossfade"),
                 Opt::Light => ("\u{ec0a}", "Lightweight mode"),
-                Opt::Discord => ("\u{e8f2}", "Show on Discord"),
                 Opt::SaveLists => ("\u{e74e}", "Save playlists to a file"),
                 Opt::LoadLists => ("\u{e8e5}", "Add playlists from a file"),
                 Opt::Nap(i) => ("", NAPS[i].0),
@@ -378,7 +374,6 @@ impl App {
                 Opt::Even => self.paint_switch(c, r, self.even.load(Relaxed)),
                 Opt::Smooth => self.paint_three(c, [(0, "Off"), (1, "3 s"), (2, "6 s")].map(|(i, s)| (Hit::Smooth(i), s, self.smooth == sound::SMOOTH[i]))),
                 Opt::Light => self.paint_switch(c, r, self.light),
-                Opt::Discord => self.paint_switch(c, r, self.discord.is_some()),
                 Opt::Edge => self.paint_three(c, [(Edge::Left, "Left"), (Edge::Top, "Top"), (Edge::Right, "Right")].map(|(e, s)| (Hit::Dock(e), s, self.edge == e))),
                 Opt::Style => self.paint_three(c, [(Much::Full, "Full"), (Much::Little, "Little"), (Much::Off, "Off")].map(|(l, s)| (Hit::Style(l), s, self.style == l))),
                 Opt::Size => self.paint_three(c, [(0, "S"), (1, "M"), (2, "L")].map(|(i, s)| (Hit::Size(i), s, self.size == notch::SIZES[i]))),

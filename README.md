@@ -43,7 +43,8 @@ that's too much, choose the little notch, which is only a thin line, or none at 
 | Drag an empty part of the player | Move it along the edge, or to another edge or screen |
 | Scroll over the player | Change the volume |
 | Press Space (after clicking a result) | Play or pause |
-| Click ⋯ at the top | Open the options, or quit |
+| Click ⋯ at the top | Open the options |
+| Click ✕ in the corner | Close SideTune, music and all |
 
 The options are a short list, and each line opens a small page:
 
@@ -144,8 +145,7 @@ seeking against the real service.
 - `src/queue.rs` decides what plays next.
 - `src/library.rs` keeps the liked songs and playlists, `src/history.rs` what you played last,
   and `src/session.rs` where you left off.
-- `src/media.rs` tells Windows what plays, and gets the media keys from it. `src/discord.rs` can
-  tell Discord too, once the app has a number there. Until then, that option is hidden.
+- `src/media.rs` tells Windows what plays, and gets the media keys from it.
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
   what it looks like, `src/app/typed.rs` has the suggestions and links, `src/app/artist.rs` the
   search and the pages of artists, albums and shared playlists, `src/app/sound.rs` the change from

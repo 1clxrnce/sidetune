@@ -1,7 +1,6 @@
 #![windows_subsystem = "windows"]
 
 mod app;
-mod discord;
 mod draw;
 mod glass;
 mod history;

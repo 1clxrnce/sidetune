@@ -31,7 +31,6 @@ use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, GUID, PCWSTR, w};
 
-use crate::discord::{self, Discord};
 use crate::glass::{self, Glass, Shades, Strength};
 use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, Stamp, WHITE, colorref, wide};
 use crate::library::{self, Library, Playlist};
@@ -67,8 +66,8 @@ const ART: i32 = 192;
 const THUMB: i32 = 38;
 const LIST: i32 = 58;
 /// The buttons beside the search box, and what they leave for it.
-const TOP: i32 = 28;
-const FIELD_WIDTH: i32 = WIDTH - 24 - 3 * TOP - 4;
+const TOP: i32 = 26;
+const FIELD_WIDTH: i32 = WIDTH - 24 - 4 * TOP - 4;
 const ROW: i32 = 50;
 /// The title of a page, above its list.
 const HEAD: i32 = 36;
@@ -242,6 +241,7 @@ enum Hit {
     Size(usize),
     /// How long songs overlap.
     Smooth(usize),
+    /// The ✕ in the corner. It closes the app, not only the panel.
     Quit,
     /// A line of the menu, and everything outside the menu.
     Item(usize),
@@ -563,9 +563,6 @@ struct App {
     leaving: Option<(Player, Arc<Buf>)>,
     /// How long the next one takes to fade in.
     come: Duration,
-    discord: Option<Discord>,
-    /// What SideTune is called there, if it has been made.
-    discord_app: String,
     /// The user is choosing a file.
     asking: bool,
 
@@ -1046,9 +1043,10 @@ impl App {
         match hit {
             Hit::Field => self.rc(12, 12, FIELD_WIDTH, 36),
             Hit::Clear if matches!(self.page, Page::Results | Page::Name) || self.has_text() => self.rc(12 + FIELD_WIDTH - 32, 14, 30, 32),
-            Hit::Home => self.rc(WIDTH - 12 - 3 * TOP, 16, TOP, TOP),
-            Hit::Library => self.rc(WIDTH - 12 - 2 * TOP, 16, TOP, TOP),
-            Hit::More => self.rc(WIDTH - 12 - TOP, 16, TOP, TOP),
+            Hit::Home => self.rc(WIDTH - 12 - 4 * TOP, 16, TOP, TOP),
+            Hit::Library => self.rc(WIDTH - 12 - 3 * TOP, 16, TOP, TOP),
+            Hit::More => self.rc(WIDTH - 12 - 2 * TOP, 16, TOP, TOP),
+            Hit::Quit => self.rc(WIDTH - 12 - TOP, 16, TOP, TOP),
             Hit::Bar if song => self.rc(24, 316, WIDTH - 48, 16),
             Hit::Prev if song => self.rc(WIDTH / 2 - 24 - 18 - 40, 348, 40, 40),
             Hit::Play if song => self.rc(WIDTH / 2 - 24, 344, 48, 48),
@@ -1086,7 +1084,6 @@ impl App {
             Hit::Style(style) => self.one_of_three(Opt::Style, style as i32),
             Hit::Size(i) => self.one_of_three(Opt::Size, i as i32),
             Hit::Smooth(i) => self.one_of_three(Opt::Smooth, i as i32),
-            Hit::Quit if self.page == Page::Options(None) => self.rc(WIDTH - 12 - 62, 58, 62, 28),
             _ => Rc::default(),
         }
     }
@@ -1096,7 +1093,7 @@ impl App {
         if let Some(m) = &self.menu {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
-        let controls = [Toast, Clear, Field, Home, Library, More, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Quit, Mini];
+        let controls = [Toast, Clear, Field, Home, Library, More, Quit, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
         if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain([0, 1, 2].map(Smooth)).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
@@ -1795,7 +1792,7 @@ impl App {
     fn ask_name(&mut self, what: Naming) {
         self.open(Page::Name);
         self.aside = self.query();
-        HINT.set("Name of the playlist");
+        HINT.set("Playlist name");
         self.write(&match what {
             Naming::Rename(no) => self.name_of(Place::Playlist(no)),
             Naming::New(_) => String::new(),
@@ -1875,7 +1872,6 @@ impl App {
         if let (Some(m), Some(song)) = (&mut self.media, self.queue.now()) {
             m.tell(song, playing);
         }
-        self.tell_discord();
     }
 
     /// Starts the queue's current song from its beginning.
@@ -2117,7 +2113,6 @@ impl App {
             }
         }
         self.near_end();
-        self.tell_discord();
         // Fetch the next song early, so it starts without a gap and Next is quick. Lightweight
         // mode has only one song in memory for most of the time.
         if (self.pos.as_secs() >= 10 && !self.light || self.length() - self.pos.as_secs_f32() < 25.0)
@@ -2758,9 +2753,7 @@ impl App {
         let style = Style::NAMES[self.style as usize];
         let glass = if self.wants_glass { Strength::NAMES[self.strength as usize] } else { "off" };
         if let Some(p) = settings_path() {
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ndiscord={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, self.discord.is_some());
-            // (Only there while a number is tried that isn't in the app.)
-            let s = if self.discord_app == discord::APP { s } else { format!("{s}discordapp={}\n", self.discord_app) };
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light);
             _ = std::fs::write(p, s);
         }
     }
@@ -3227,8 +3220,6 @@ pub fn run() -> Result<()> {
             leave: Arc::default(),
             leaving: None,
             come: Duration::ZERO,
-            discord: None,
-            discord_app: setting(&saved, "discordapp").unwrap_or(discord::APP.into()),
             asking: false,
             pinned: setting(&saved, "pinned").unwrap_or(false),
             open: false,
@@ -3322,9 +3313,6 @@ pub fn run() -> Result<()> {
         app.set_look(Look::new(None, app.px(WIDTH), app.px(HEIGHT)));
         app.fit();
         app.wear();
-        if setting(&saved, "discord") == Some(true) {
-            app.set_discord(true);
-        }
         app.resume(session::open());
         if app.song().is_none() && app.history.is_empty() && !app.library.is_empty() {
             app.visit(Page::Library);
