@@ -3,6 +3,7 @@
 
 use std::io::{Error, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -79,6 +80,46 @@ pub fn write(file: &Path, text: &[u8]) -> std::io::Result<()> {
     f.sync_all()?;
     drop(f);
     std::fs::rename(new, file)
+}
+
+/// A smaller file beside the library. Nothing much is lost if it's deleted.
+pub struct Side {
+    name: &'static str,
+    /// Goes up with every version, and which one is in the file.
+    version: AtomicU64,
+    saved: Mutex<u64>,
+}
+
+impl Side {
+    pub const fn new(name: &'static str) -> Side {
+        Side { name, version: AtomicU64::new(0), saved: Mutex::new(0) }
+    }
+
+    fn file(&self) -> Option<PathBuf> {
+        Some(file()?.with_file_name(self.name))
+    }
+
+    pub fn read<T: serde::de::DeserializeOwned>(&self) -> Option<T> {
+        serde_json::from_slice(&std::fs::read(self.file()?).ok()?).ok()
+    }
+
+    /// Writes it in the background, or at once if the app closes.
+    pub fn write(&'static self, what: &impl Serialize, at_once: bool) {
+        let (Some(file), Ok(text)) = (self.file(), serde_json::to_vec(what)) else { return };
+        let version = self.version.fetch_add(1, Ordering::Relaxed) + 1;
+        let write = move || {
+            let mut saved = self.saved.lock().unwrap();
+            // A newer one may have been quicker.
+            if version > *saved && patiently(|| write(&file, &text)).is_ok() {
+                *saved = version;
+            }
+        };
+        if at_once {
+            write();
+        } else {
+            _ = std::thread::Builder::new().spawn(write);
+        }
+    }
 }
 
 /// Puts a song back where it was, unless it's in there again already.

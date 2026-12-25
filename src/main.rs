@@ -3,6 +3,7 @@
 mod app;
 mod draw;
 mod glass;
+mod history;
 mod library;
 mod media;
 mod meter;

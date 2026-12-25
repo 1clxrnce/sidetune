@@ -1,4 +1,4 @@
-//! The pages of artists and albums, and which artists a search shows.
+//! The pages of artists, albums and other people's playlists, and which artists a search shows.
 
 use super::*;
 
@@ -9,11 +9,19 @@ const POPULAR: usize = 5;
 /// How many pages are kept, to go back to.
 const KEEP: usize = 12;
 
-/// An artist or an album that was opened.
+/// What a page is about.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Kind {
+    Artist,
+    Album,
+    /// Someone's playlist, by its link.
+    List,
+}
+
+/// An artist, an album or a playlist that was opened.
 pub(super) struct Shelf {
     no: u32,
-    /// Whose page it is. An album otherwise.
-    artist: bool,
+    kind: Kind,
     page: yt::Shelf,
     /// The page is on its way, and so are the rest of the songs.
     loading: bool,
@@ -46,7 +54,7 @@ impl App {
         self.shelves.iter_mut().find(|s| s.no == no)
     }
 
-    /// The artist or album on this page.
+    /// What this page is about.
     pub(super) fn open_shelf(&self) -> Option<&Shelf> {
         match self.page {
             Page::Songs(Place::Shelf(no) | Place::Every(no)) => self.shelf(no),
@@ -54,15 +62,17 @@ impl App {
         }
     }
 
-    /// Opens the page of an artist or an album. Without its link, it's looked up by the name.
-    pub(super) fn show_shelf(&mut self, artist: bool, card: Card) {
-        let known = |s: &&Shelf| s.artist == artist && s.trouble.is_none() && if card.id.is_empty() { s.page.card.name == card.name } else { s.page.card.id == card.id };
+    /// Opens the page of an artist, an album or a playlist. Without its link, an artist is looked
+    /// up by the name.
+    pub(super) fn show_shelf(&mut self, kind: Kind, card: Card) {
+        let known = |s: &&Shelf| s.kind == kind && s.trouble.is_none() && if card.id.is_empty() { s.page.card.name == card.name } else { s.page.card.id == card.id };
         if let Some(no) = self.shelves.iter().find(known).map(|s| s.no) {
-            return self.open(Page::Songs(Place::Shelf(no)));
+            self.open(Page::Songs(Place::Shelf(no)));
+            return self.link_done();
         }
         self.last_shelf += 1;
         let (hwnd, no, find) = (self.hwnd.0 as isize, self.last_shelf, card.clone());
-        self.shelves.push(Shelf { no, artist, page: yt::Shelf { card, ..Default::default() }, loading: true, more: false, trouble: None });
+        self.shelves.push(Shelf { no, kind, page: yt::Shelf { card, ..Default::default() }, loading: true, more: false, trouble: None });
         self.open(Page::Songs(Place::Shelf(no)));
         if self.shelves.len() > KEEP {
             let behind = |s: &Shelf| self.trail.iter().any(|(p, _)| matches!(p, Page::Songs(Place::Shelf(n) | Place::Every(n)) if *n == s.no));
@@ -72,8 +82,10 @@ impl App {
         }
         spawn(move || {
             let load = || -> Result<yt::Shelf> {
-                if !artist {
-                    return yt::album(&find.id);
+                match kind {
+                    Kind::Artist => {}
+                    Kind::Album => return yt::album(&find.id),
+                    Kind::List => return yt::playlist(&find.id),
                 }
                 let mut card = find;
                 if card.id.is_empty() {
@@ -88,12 +100,12 @@ impl App {
     }
 
     pub(super) fn go_to_artist(&mut self, song: Song) {
-        self.show_shelf(true, Card { id: song.by, name: song.artist, ..Card::default() });
+        self.show_shelf(Kind::Artist, Card { id: song.by, name: song.artist, ..Card::default() });
     }
 
     /// The song's artist is the one on this page.
     pub(super) fn at_artist(&self, song: &Song) -> bool {
-        self.open_shelf().is_some_and(|s| s.artist && (s.page.card.id == song.by || s.page.card.name == song.artist))
+        self.open_shelf().is_some_and(|s| s.kind == Kind::Artist && (s.page.card.id == song.by || s.page.card.name == song.artist))
     }
 
     /// The page has come.
@@ -116,23 +128,26 @@ impl App {
                 }
                 if let Some(list) = page.all.clone() {
                     s.more = true;
-                    spawn(move || post(hwnd, Event::Every(no, yt::songs(&list).unwrap_or_default())));
+                    let times = if s.kind == Kind::List { 20 } else { 5 };
+                    spawn(move || post(hwnd, Event::Every(no, yt::songs(&list, times).unwrap_or_default())));
                 }
                 s.page = page;
+                self.link_done();
             }
             Err(e) => s.trouble = Some(say(&e)),
         }
         self.roll(self.scroll_to, true);
     }
 
-    /// The rest of an artist's songs have come. Only these say how long the first ones are.
+    /// The rest of the songs have come. For an artist, only these say how long the first ones are.
     pub(super) fn every_came(&mut self, no: u32, all: Vec<Song>) {
         let Some(s) = self.shelf_mut(no) else { return };
         s.more = false;
         let known = std::mem::take(&mut s.page.songs);
         let first = known.iter().map(|k| all.iter().find(|a| a.id == k.id).unwrap_or(k).clone());
         let rest = all.iter().filter(|a| !known.iter().any(|k| k.id == a.id)).cloned();
-        let songs: Vec<Song> = first.chain(rest).collect();
+        let mut songs: Vec<Song> = first.chain(rest).collect();
+        yt::only_once(&mut songs);
         s.page.songs = songs.clone();
         self.queue.widen(&known, &songs);
         self.roll(self.scroll_to, true);
@@ -151,7 +166,7 @@ impl App {
     pub(super) fn shelf_lines(&self, no: u32) -> Vec<Line> {
         let Some(s) = self.shelf(no) else { return vec![] };
         let (songs, albums, singles) = (s.page.songs.len(), s.page.albums.len(), s.page.singles.len());
-        if !s.artist {
+        if s.kind != Kind::Artist {
             return (0..songs).map(Line::Song).collect();
         }
         let mut lines: Vec<Line> = (0..songs.min(POPULAR)).map(Line::Song).collect();
@@ -167,9 +182,36 @@ impl App {
         lines
     }
 
+    /// This page is a playlist that can be kept, now that all of it is here.
+    pub(super) fn savable(&self) -> bool {
+        matches!(self.page, Page::Songs(Place::Shelf(_))) && self.open_shelf().is_some_and(|s| s.kind == Kind::List && !s.loading && !s.more && !s.page.songs.is_empty())
+    }
+
+    /// The library has a playlist with exactly these songs.
+    pub(super) fn has_saved(&self) -> bool {
+        let ids = || self.songs().iter().map(|s| &s.id);
+        self.library.playlists.iter().any(|p| p.songs.iter().map(|s| &s.id).eq(ids()))
+    }
+
+    /// Keeps the playlist on this page in the library.
+    pub(super) fn save_shelf(&mut self) {
+        if self.has_saved() {
+            return self.tell("It's in your library already".into(), None);
+        }
+        let Some((name, songs)) = self.open_shelf().map(|s| (s.page.card.name.clone(), s.page.songs.clone())) else { return };
+        let no = self.library.create(&name);
+        if let Some(p) = self.library.playlist_mut(no) {
+            p.songs = songs;
+        }
+        self.keep();
+        self.tell("Saved to your library".into(), None);
+    }
+
     /// The artist or album on a line.
     pub(super) fn card_on(&self, line: Line) -> Option<&Card> {
         match line {
+            Line::Artist(i) if self.page == Page::Typing => self.hints.as_ref()?.artists.get(i),
+            Line::Album(i) if self.page == Page::Typing => self.hints.as_ref()?.albums.get(i),
             Line::Artist(i) => self.artists.get(i),
             Line::Album(i) => {
                 let p = &self.open_shelf()?.page;
@@ -189,8 +231,18 @@ impl Shelf {
         &self.page.card
     }
 
-    pub(super) fn is_artist(&self) -> bool {
-        self.artist
+    pub(super) fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// The smaller line under its name.
+    pub(super) fn about(&self) -> String {
+        match self.kind {
+            Kind::List if self.loading || self.trouble.is_some() => String::new(),
+            Kind::List if self.more => format!("{} songs, and more…", self.page.songs.len()),
+            Kind::List => count(self.page.songs.len()),
+            _ => self.page.card.about.clone(),
+        }
     }
 
     pub(super) fn loading(&self) -> bool {

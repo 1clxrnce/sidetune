@@ -3,7 +3,7 @@
 # SideTune
 
 A tiny music player that lives at the edge of your Windows screen. Search a song or an
-artist, click a song, and similar ones keep playing after it. Line up what comes next, like songs, and make
+artist, or paste a link, click a song, and similar ones keep playing after it. Line up what comes next, like songs, and make
 playlists. No browser inside, no account, no API key.
 
 At rest it's only a small notch at the left, the top or the right of the screen. Point at
@@ -24,20 +24,24 @@ that's too much, choose the little notch, which is only a thin line, or none at 
 | Press the media keys on your keyboard | Play, pause or skip |
 | Click the icon beside the clock | Bring the player out, or send it back |
 | Right-click that icon | Pause, skip, choose the notch and its size, or quit |
-| Type and press Enter | Search songs and artists |
+| Type | Get suggestions: searches, artists, songs and albums |
+| Press Enter | Search songs and artists |
+| Click the empty search box | See the artists and songs you played last |
+| Paste a link | Open a song, playlist, album or artist from YouTube Music or YouTube |
+| Click + beside a playlist's name | Keep a playlist from a link in your library |
 | Click an artist | See their popular songs, all songs, albums and singles |
 | Click a result, or ↓ ↑ then Enter | Play it |
 | Right-click a song, or click its ⋯ | Play it next, add it to the queue or a playlist, like it, or go to its artist |
 | Click the artist's name under the song playing | Go to the artist |
 | Click the arrows in the bottom corners of the song's page | Shuffle; repeat the list, or only this song |
 | Click a heart | Like the song, or stop liking it |
-| Click the books at the top | Open your library: liked songs and playlists |
+| Click the books at the top | Open your library: liked songs, what you played last, and playlists |
 | Click the list beside the song's controls | See the queue |
 | Click the small player at the bottom | Go back to the song playing |
 | Drag an empty part of the player | Move it along the edge, or to another edge or screen |
 | Scroll over the player | Change the volume |
 | Press Space (after clicking a result) | Play or pause |
-| Click ⋯ at the top | Keep it open, start with Windows, turn Ctrl+Alt+M or the glass off, choose the edge, the notch and its size, or quit |
+| Click ⋯ at the top | Keep it open, start with Windows, turn Ctrl+Alt+M, suggestions or the glass off, choose the edge, the notch and its size, or quit |
 
 It stays out while you type. Opened with the icon or the keys, it waits a few seconds for
 your mouse. If you come back within ten seconds, you're still on the same page. It hides itself, notch and all,
@@ -54,6 +58,21 @@ drag it from there to the taskbar.
 At the top, the notch lies over the title bars of other windows. If it's in the way there,
 drag the player along the edge, and the notch goes with it. Or click ⋯ and choose size S,
 Little, or Off. Without a notch, the icon beside the clock and Ctrl+Alt+M open the player.
+
+## Suggestions, links and what you played
+
+To suggest something, YouTube Music has to know what you've typed so far. So while you type,
+the text is sent to it each time you pause, not only when you press Enter. If you don't want
+that, click ⋯ and turn "Suggest while I type" off. (Pasted links then open when you press Enter.)
+
+A link to a song shows the song, and Enter plays it. A playlist opens as a page: play it,
+shuffle it, or click + to keep a copy in your library. The copy doesn't change when the
+playlist does. Private playlists can't be opened, and of very long ones only the first 2000
+songs or so are shown.
+
+The last 50 songs you played are listed too, once you've heard half a minute or half of the song. That
+list is only on your PC, in `%APPDATA%\SideTune\history.json`. Right-click a song to take it
+out, or click Clear to empty the list.
 
 ## The queue
 
@@ -91,14 +110,16 @@ seeking against the real service.
 
 ## How it works
 
-- `src/yt.rs` asks YouTube Music's web API for songs, artists, albums, similar songs and a
-  song's audio link.
+- `src/yt.rs` asks YouTube Music's web API for suggestions, songs, artists, albums, playlists,
+  similar songs and a song's audio link. It also reads links.
 - `src/stream.rs` downloads the song into memory while it plays. Music is never saved to disk.
 - `src/queue.rs` decides what plays next.
-- `src/library.rs` keeps the liked songs and playlists, and `src/session.rs` where you left off.
+- `src/library.rs` keeps the liked songs and playlists, `src/history.rs` what you played last,
+  and `src/session.rs` where you left off.
 - `src/media.rs` tells Windows what plays, and gets the media keys from it.
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
-  what it looks like, `src/app/artist.rs` has the search and the pages of artists and albums,
+  what it looks like, `src/app/typed.rs` has the suggestions and links, `src/app/artist.rs` the
+  search and the pages of artists, albums and shared playlists,
   `src/app/edge.rs` tells the notch what to show, and `src/app/tray.rs` is
   the icon beside the clock.
 - `src/notch.rs` draws the notch and moves it. `src/meter.rs` listens to the song for its bars.

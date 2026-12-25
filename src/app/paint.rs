@@ -20,11 +20,11 @@ impl App {
         c.fill(&self.look.back);
         self.paint_top(c);
         match self.page {
-            Page::Home if self.song().is_none() => self.paint_welcome(c),
-            Page::Home => self.paint_song(c, bare),
+            _ if self.lately() && self.history.is_empty() => self.paint_welcome(c),
+            Page::Home if self.on_song() => self.paint_song(c, bare),
             Page::Results => self.paint_results(c),
             Page::Queue => self.paint_queue(c),
-            Page::Library | Page::Choose => self.paint_rows(c),
+            Page::Home | Page::Typing | Page::Library | Page::Choose => self.paint_rows(c),
             Page::Songs(place) => self.paint_songs(c, place),
             Page::Name => self.paint_name(c),
             Page::Options => self.paint_options(c),
@@ -82,20 +82,20 @@ impl App {
         let hint = draw::hint(self.look.field);
         c.text(if naming { "\u{e70f}" } else { "\u{e721}" }, Rc { x: field.x + self.px(4), w: self.px(32), ..field }, f.icon, hint, Align::Center);
         self.icon(c, Hit::Clear, "\u{e711}", f.icon_small, hint);
-        let library = matches!(self.page, Page::Library | Page::Songs(Place::Liked | Place::Playlist(_)));
+        let library = matches!(self.page, Page::Library | Page::Songs(Place::Liked | Place::Recent | Place::Playlist(_)));
         self.icon(c, Hit::Library, "\u{e8f1}", f.icon, if library { self.look.accent } else { dim });
         self.icon(c, Hit::More, "\u{e712}", f.icon, if self.page == Page::Options { self.look.accent } else { dim });
         if let Some((title, more)) = self.title() {
             self.icon(c, Hit::Back, "\u{e72b}", f.icon_small, dim);
             let lines = if more.is_empty() { [54, 0] } else { [47, 65] };
             let mut x = 48;
-            if let Some(s) = self.open_shelf() {
+            if let Some(s) = self.open_shelf().filter(|s| s.kind() != Kind::List) {
                 let r = self.rc(46, 53, THUMB, THUMB);
-                self.paint_cover(c, r, if s.is_artist() { r.w as f32 / 2.0 } else { self.px(8) as f32 }, self.covers.get(&s.card().thumb));
+                self.paint_cover(c, r, if s.kind() == Kind::Artist { r.w as f32 / 2.0 } else { self.px(8) as f32 }, self.covers.get(&s.card().thumb));
                 x += 46;
             }
             // Up to the first button.
-            let end = [Hit::About, Hit::PlayAll, Hit::MixAll].map(|h| self.place(h)).into_iter().filter(|r| r.w > 0).map(|r| r.x).min().unwrap_or(self.px(WIDTH - 14));
+            let end = [Hit::About, Hit::Save, Hit::PlayAll, Hit::MixAll].map(|h| self.place(h)).into_iter().filter(|r| r.w > 0).map(|r| r.x).min().unwrap_or(self.px(WIDTH - 14));
             let line = |y| Rc { w: end - self.px(x + 4), ..self.rc(x, y, 0, 36) };
             c.text(&title, line(lines[0]), f.bold, TEXT, Align::Left);
             c.text(&more, line(lines[1]), f.small, dim, Align::Left);
@@ -107,6 +107,10 @@ impl App {
                 c.play(play, self.px(12) as f32, INK);
             }
             self.icon(c, Hit::About, "\u{e712}", f.icon, dim);
+            if self.savable() {
+                let (icon, color) = if self.has_saved() { ("\u{e73e}", self.look.accent) } else { ("\u{e710}", dim) };
+                self.icon(c, Hit::Save, icon, f.icon, color);
+            }
         }
     }
 
@@ -128,7 +132,7 @@ impl App {
 
     fn paint_welcome(&self, c: &mut Canvas) {
         self.paint_message(c, "", "What do you want to hear?", "Type a song or an artist, then press Enter");
-        if !self.pinned {
+        if !self.pinned && !self.mini() {
             c.text("Slides away by itself. Right-click to keep it open.", self.rc(8, HEIGHT - 36, WIDTH - 16, 18), self.fonts.small, self.look.dim, Align::Center);
         }
     }
@@ -288,6 +292,8 @@ impl App {
             self.paint_rows(c);
         } else if place == Place::Liked {
             self.paint_message(c, "\u{eb51}", "No liked songs yet", "Click the heart on songs you like");
+        } else if place == Place::Recent {
+            self.paint_message(c, "\u{e81c}", "Nothing here now", "Songs you listen to show up here");
         } else {
             self.paint_message(c, "\u{e90b}", "This playlist is empty", "Right-click a song to add it here");
         }
@@ -309,7 +315,9 @@ impl App {
             if r.y >= area.y + area.h {
                 break;
             }
-            if line.heading() {
+            if line == Line::Faces {
+                self.paint_faces(c, r);
+            } else if line.heading() {
                 self.paint_heading(c, n, r, line);
             } else if !self.lift.as_ref().is_some_and(|l| l.moving && self.added_on(line).is_some_and(|e| e.no == l.no)) {
                 let on = self.lift.is_none() && self.hover.row() == Some(n) || self.selected == Some(n) || self.menu.as_ref().is_some_and(|m| m.line == Some(n));
@@ -317,7 +325,8 @@ impl App {
                     c.round(Rc { y: r.y + 1, h: r.h - 2, ..r }, self.px(10) as f32, WHITE, 0.1);
                 }
                 match line {
-                    Line::Liked | Line::Playlist(_) | Line::New => self.paint_place(c, n, line, r, on),
+                    Line::Hint(i) => self.paint_hint(c, i, r),
+                    Line::Liked | Line::Recent | Line::Playlist(_) | Line::New => self.paint_place(c, n, line, r, on),
                     Line::Artist(_) | Line::Album(_) | Line::Every => self.paint_way(c, line, r),
                     _ => self.paint_row(c, n, line, r, on),
                 }
@@ -353,6 +362,7 @@ impl App {
             Line::Head(Why::Added) => "Your songs".into(),
             Line::Head(Why::Playlist) => format!("Next from {}", self.queue.from),
             Line::Label(text) => text.into(),
+            Line::Lately => "Recently played".into(),
             _ => "Similar songs".into(),
         };
         let (f, line) = (self.fonts.small, Rc { x: r.x + self.px(8), y: r.y + self.px(3), w: r.w - self.px(70), h: self.px(24) });
@@ -363,6 +373,27 @@ impl App {
             }
             c.text("Clear", r, f, self.look.accent, Align::Center);
         }
+    }
+
+    /// The artists played lately.
+    fn paint_faces(&self, c: &mut Canvas, r: Rc) {
+        for (i, card) in self.history.faces(MANY_FACES).iter().enumerate() {
+            let (r, on, size) = (self.face(i, r), self.hover == Hit::Face(i), self.px(FACE));
+            let at = Rc { x: r.x + (r.w - size) / 2, y: r.y + self.px(6), w: size, h: size };
+            if on {
+                c.round(at.grown(self.px(3)), size as f32, WHITE, 0.25);
+            }
+            self.paint_cover(c, at, size as f32 / 2.0, self.covers.get(&face_key(&card.thumb)));
+            let name = Rc { x: r.x + self.px(2), y: at.y + size + self.px(5), w: r.w - self.px(4), h: self.px(18) };
+            c.text(&card.name, name, self.fonts.small, if on { TEXT } else { self.look.dim }, Align::Center);
+        }
+    }
+
+    fn paint_hint(&self, c: &mut Canvas, i: usize, r: Rc) {
+        let Some(words) = self.hints.as_ref().and_then(|h| h.words.get(i)) else { return };
+        c.text("\u{e721}", Rc { x: r.x + self.px(8), w: self.px(THUMB), ..r }, self.fonts.icon_small, self.look.dim, Align::Center);
+        let x = r.x + self.px(8 + THUMB + 12);
+        c.text(words, Rc { x, w: r.x + r.w - self.px(12) - x, ..r }, self.fonts.text, TEXT, Align::Left);
     }
 
     /// A line that leads to another page: an artist, an album, or all songs of an artist.
@@ -405,6 +436,11 @@ impl App {
                 c.round(tile, radius, accent, 1.0);
                 c.text("\u{eb52}", tile, f.icon, INK, Align::Center);
                 two(c, "Liked songs", &count(self.library.liked.len()));
+            }
+            Line::Recent => {
+                c.round(tile, radius, WHITE, 0.08);
+                c.text("\u{e81c}", tile, f.icon, accent, Align::Center);
+                two(c, "Recently played", &count(self.history.songs.len()));
             }
             Line::Playlist(no) => {
                 let Some(p) = self.library.playlist(no) else { return };
@@ -499,6 +535,8 @@ impl App {
                 Do::Like => ("\u{eb51}", "Add to liked songs"),
                 Do::Unqueue(_) => ("\u{e711}", "Remove from queue"),
                 Do::TakeOut(..) => ("\u{e711}", "Remove from this playlist"),
+                Do::Forget => ("\u{e711}", "Remove from this list"),
+                Do::ForgetAll => ("\u{e74d}", "Clear the list"),
                 Do::Artist => ("\u{e77b}", "Go to artist"),
                 Do::PlayAll => ("\u{e768}", "Play"),
                 Do::Rename => ("\u{e70f}", "Rename"),
@@ -587,6 +625,7 @@ impl App {
             ("\u{e718}", "Keep open", Some(self.pinned)),
             ("\u{e770}", "Start with Windows", Some(self.autostart)),
             ("\u{e765}", "Search with Ctrl+Alt+M", Some(self.shortcut)),
+            ("\u{e721}", "Suggest while I type", Some(self.suggests)),
             ("\u{eb42}", "Glass", Some(self.glass.is_some())),
             ("\u{e7c2}", "Position", None),
             ("\u{e7f4}", "Notch", None),

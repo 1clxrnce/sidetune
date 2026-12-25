@@ -37,6 +37,7 @@ use crate::media::{self, Media};
 use crate::meter::{Levels, Meter};
 use crate::notch::{self, Notch};
 use crate::queue::{self, Entry, Queue, Repeat, Why};
+use crate::history::History;
 use crate::session::{self, Session};
 use crate::stream::Buf;
 use crate::yt::{self, Card, Song};
@@ -45,8 +46,9 @@ mod artist;
 mod edge;
 mod paint;
 mod tray;
+mod typed;
 
-use artist::{Found, Shelf};
+use artist::{Found, Kind, Shelf};
 use tray::Tray;
 
 // Sizes, in pixels at 100% display scaling.
@@ -62,13 +64,20 @@ const ROW: i32 = 50;
 const HEAD: i32 = 36;
 /// A heading between songs.
 const HEADING: i32 = 30;
+/// A search that's suggested.
+const HINT_ROW: i32 = 34;
+/// The pictures of artists played lately, and the line they're on.
+const FACE: i32 = 46;
+const FACES: i32 = 82;
+/// How many there are.
+const MANY_FACES: usize = 5;
 /// The song playing, at the bottom while something else fills the panel.
 const MINI: i32 = 56;
-const OPTION: i32 = 37;
+const OPTION: i32 = 33;
 /// The options' lines with something to choose: the edge, and the notch's style and size.
-const POSITION: usize = 4;
-const STYLE: usize = 5;
-const SIZE: usize = 6;
+const POSITION: usize = 5;
+const STYLE: usize = 6;
+const SIZE: usize = 7;
 const MENU: i32 = 210;
 const ITEM: i32 = 34;
 
@@ -94,6 +103,7 @@ const DANCE: usize = 7;
 const TELL: usize = 8;
 const FRAME: usize = 9;
 const GLASS: usize = 10;
+const SUGGEST: usize = 11;
 
 /// The number of the search shortcut.
 const SHORTCUT: i32 = 1;
@@ -107,6 +117,8 @@ const DWELL_TOP: u32 = 220;
 const LOOK: u32 = 25;
 /// After a key it waits this long, so that the next letters don't end up in another window.
 const TYPING: Duration = Duration::from_millis(1000);
+/// How long nothing is typed before suggestions are asked for, in ms.
+const PAUSE: u32 = 200;
 /// How long the panel waits for the mouse after it was opened without it, or was last used with
 /// the keyboard.
 const WELCOME: u64 = 8000;
@@ -126,11 +138,17 @@ const TAB_CLASS: PCWSTR = w!("SideTuneTab");
 /// Start as only the notch, for starting with Windows.
 const QUIET: &str = "--quiet";
 
-const SEARCH_HINT: &str = "Song or artist";
+const SEARCH_HINT: &str = "Song, artist or link";
 
 enum Event {
     Found(u64, Result<Found>),
-    /// The page of an artist or an album, and then all songs of the artist.
+    /// What's suggested for the text being typed.
+    Hints(u64, Result<yt::Hints>),
+    /// The song of a link, and whether to play it.
+    Linked(u64, bool, Result<Song>),
+    /// Who a song that was played is by.
+    Face(Song, Card),
+    /// The page of an artist, an album or a playlist, and then all of its songs.
     Shelf(u32, Result<yt::Shelf>),
     Every(u32, Vec<Song>),
     /// A small cover for a list, by its link.
@@ -187,12 +205,16 @@ enum Hit {
     PlayAll,
     MixAll,
     About,
+    /// Keeps a playlist that's shown.
+    Save,
+    /// One of the artists played lately.
+    Face(usize),
     /// A line of the page, and the buttons on it.
     Row(usize),
     Heart(usize),
     Dots(usize),
     Drop(usize),
-    /// Clears what the user added to the queue.
+    /// Clears what the user added to the queue, or what was played.
     Empty(usize),
     Choice(usize),
     Dock(Edge),
@@ -236,6 +258,8 @@ enum Page {
     /// The song playing, or a welcome.
     Home,
     Results,
+    /// Suggestions while something is typed, and what was played lately while nothing is.
+    Typing,
     /// What comes next.
     Queue,
     /// Liked songs and playlists.
@@ -254,7 +278,9 @@ enum Place {
     Liked,
     /// The playlist with this number.
     Playlist(u32),
-    /// The page of an artist or an album, and the one with all songs of the artist.
+    /// The songs played lately.
+    Recent,
+    /// The page of an artist, an album or someone's playlist, and the one with all songs of the artist.
     Shelf(u32),
     Every(u32),
 }
@@ -277,20 +303,26 @@ enum Line {
     /// A heading above songs in the queue, and any other heading.
     Head(Why),
     Label(&'static str),
+    /// The heading above what was played lately, and the artists.
+    Lately,
+    Faces,
+    /// A search that's suggested, by its place.
+    Hint(usize),
     /// An artist or an album of the page, by its place, and "All songs".
     Artist(usize),
     Album(usize),
     Every,
     Liked,
+    Recent,
     Playlist(u32),
     /// Makes a new playlist.
     New,
 }
 
 impl Line {
-    /// It can't be clicked.
+    /// It can't be clicked, or only parts of it.
     fn heading(self) -> bool {
-        matches!(self, Line::Head(_) | Line::Label(_))
+        matches!(self, Line::Head(_) | Line::Label(_) | Line::Lately | Line::Faces)
     }
 }
 
@@ -308,6 +340,7 @@ struct Menu {
 enum Topic {
     Song(Song),
     Playlist(u32),
+    Recent,
 }
 
 /// What a menu can do.
@@ -321,6 +354,9 @@ enum Do {
     Unqueue(u64),
     /// Takes the song out of this playlist, where it has this place.
     TakeOut(u32, usize),
+    /// Takes the song out of those played lately, and all of them.
+    Forget,
+    ForgetAll,
     Artist,
     PlayAll,
     EnqueueAll,
@@ -349,6 +385,7 @@ enum Undo {
     Like(usize, Song),
     TakeOut(u32, usize, Song),
     Delete(usize, Playlist),
+    Forget(History),
 }
 
 /// A song the user added to the queue, pressed or dragged to another place.
@@ -539,11 +576,19 @@ struct App {
     autostart: bool,
 
     library: Library,
+    history: History,
+    /// The song that was put in there last, by its `play_no`.
+    noted: u64,
     /// The song that's being added to a playlist.
     choosing: Option<Song>,
     naming: Option<Naming>,
     /// What was in the search box before a name was typed there.
     aside: String,
+
+    /// The user wants suggestions. What there is of them, and the number of the last request.
+    suggests: bool,
+    hints: Option<yt::Hints>,
+    hints_no: u64,
 
     results: Vec<Song>,
     /// The artists found. The first one is above the songs if it was meant.
@@ -646,6 +691,13 @@ fn cover(url: &str, size: i32) -> Option<Picture> {
     draw::picture(&bytes.ok()?, size).ok()
 }
 
+/// Marks the link of a cover that's kept larger, for `Covers`.
+const LARGER: &str = "#larger";
+
+fn face_key(url: &str) -> String {
+    format!("{url}{LARGER}")
+}
+
 fn count(songs: usize) -> String {
     match songs {
         0 => "No songs yet".into(),
@@ -729,6 +781,7 @@ impl App {
         if page == Page::Queue && self.toast.as_ref().is_some_and(|t| matches!(t.offer, Some(Offer::ShowQueue))) {
             self.toast = None;
         }
+        self.no_hints();
         self.page = page;
         self.selected = None;
         self.menu = None;
@@ -742,6 +795,8 @@ impl App {
         match self.page {
             Page::Results => &self.results,
             Page::Songs(place) => self.kept(place),
+            _ if self.lately() => &self.history.songs,
+            Page::Typing => self.hints.as_ref().map_or(&[], |h| &h.songs),
             _ => &[],
         }
     }
@@ -750,6 +805,7 @@ impl App {
     fn kept(&self, place: Place) -> &[Song] {
         match place {
             Place::Liked => &self.library.liked,
+            Place::Recent => &self.history.songs,
             Place::Playlist(no) => self.library.playlist(no).map_or(&[], |p| &p.songs),
             Place::Shelf(no) | Place::Every(no) => self.shelf(no).map_or(&[], |s| s.songs()),
         }
@@ -758,6 +814,7 @@ impl App {
     fn name_of(&self, place: Place) -> String {
         match place {
             Place::Liked => "Liked songs".into(),
+            Place::Recent => "Recently played".into(),
             Place::Playlist(no) => self.library.playlist(no).map_or(String::new(), |p| p.name.clone()),
             Place::Shelf(no) | Place::Every(no) => self.shelf(no).map_or(String::new(), |s| s.card().name.clone()),
         }
@@ -768,7 +825,7 @@ impl App {
         match self.page {
             Page::Queue => Some(("Queue".into(), String::new())),
             Page::Library => Some(("Library".into(), String::new())),
-            Page::Songs(place @ Place::Shelf(no)) => Some((self.name_of(place), self.shelf(no).map_or(String::new(), |s| s.card().about.clone()))),
+            Page::Songs(place @ Place::Shelf(no)) => Some((self.name_of(place), self.shelf(no).map_or(String::new(), Shelf::about))),
             Page::Songs(place) => Some((self.name_of(place), count(self.kept(place).len()))),
             Page::Choose => Some(("Add to playlist".into(), self.choosing.as_ref().map_or(String::new(), |s| s.title.clone()))),
             _ => None,
@@ -788,17 +845,25 @@ impl App {
                 lines
             }
             Page::Library | Page::Choose => {
-                let liked = (self.page == Page::Library).then_some(Line::Liked);
-                liked.into_iter().chain(self.library.playlists.iter().map(|p| Line::Playlist(p.no))).chain([Line::New]).collect()
+                let library = self.page == Page::Library;
+                let own = library.then_some(Line::Liked).into_iter().chain((library && !self.history.is_empty()).then_some(Line::Recent));
+                own.chain(self.library.playlists.iter().map(|p| Line::Playlist(p.no))).chain([Line::New]).collect()
             }
             Page::Results => self.found_lines(),
             Page::Songs(Place::Shelf(no)) => self.shelf_lines(no),
+            _ if self.lately() => self.lately_lines(),
+            Page::Typing => self.hint_lines(),
             _ => (0..self.songs().len()).map(Line::Song).collect(),
         }
     }
 
     fn height(&self, line: Line) -> i32 {
-        self.px(if line.heading() { HEADING } else { ROW })
+        self.px(match line {
+            Line::Faces => FACES,
+            Line::Hint(_) => HINT_ROW,
+            _ if line.heading() => HEADING,
+            _ => ROW,
+        })
     }
 
     /// The song on a line.
@@ -820,10 +885,11 @@ impl App {
     fn buttons(&self, n: usize, line: Line, r: Rc) -> Vec<(Hit, Rc)> {
         let spot = |from_end: i32| Rc { x: r.x + r.w - self.px(from_end), w: self.px(32), ..r.middle(self.px(32)) };
         match line {
-            Line::Head(Why::Added) => vec![(Hit::Empty(n), Rc { x: r.x + r.w - self.px(54), y: r.y + self.px(3), w: self.px(50), h: self.px(24) })],
-            Line::Head(_) | Line::Label(_) | Line::Artist(_) | Line::Album(_) | Line::Every => vec![],
+            Line::Faces => (0..self.history.faces(MANY_FACES).len()).map(|i| (Hit::Face(i), self.face(i, r))).collect(),
+            Line::Head(Why::Added) | Line::Lately => vec![(Hit::Empty(n), Rc { x: r.x + r.w - self.px(54), y: r.y + self.px(3), w: self.px(50), h: self.px(24) })],
+            Line::Head(_) | Line::Label(_) | Line::Hint(_) | Line::Artist(_) | Line::Album(_) | Line::Every => vec![],
             Line::Playlist(_) if self.page == Page::Library => vec![(Hit::Dots(n), spot(38))],
-            Line::Liked | Line::Playlist(_) | Line::New => vec![],
+            Line::Liked | Line::Recent | Line::Playlist(_) | Line::New => vec![],
             _ if self.added_on(line).is_some() => vec![(Hit::Drop(n), spot(38)), (Hit::Dots(n), spot(70))],
             Line::Song(_) | Line::Next(_) => {
                 // Hours take more room.
@@ -859,15 +925,24 @@ impl App {
         let area = self.list_area();
         let near = |r: &Rc| r.y + r.h > area.y && r.y < area.y + area.h + self.px(4 * ROW);
         let title = self.open_shelf().map(|s| s.card().thumb.as_str());
-        let urls = title.into_iter().chain(self.rows().iter().filter(|(_, r)| near(r)).filter_map(|(l, _)| self.cover_of(*l))).filter(|u| !u.is_empty()).map(str::to_owned).collect();
+        let rows: Vec<Line> = self.rows().iter().filter(|(_, r)| near(r)).map(|r| r.0).collect();
+        let faces = if rows.contains(&Line::Faces) { self.history.faces(MANY_FACES) } else { vec![] };
+        let faces = faces.iter().filter(|f| !f.thumb.is_empty()).map(|f| face_key(&f.thumb));
+        let urls = title.into_iter().chain(rows.iter().filter_map(|l| self.cover_of(*l))).filter(|u| !u.is_empty()).map(str::to_owned).chain(faces).collect();
         self.covers.want(urls);
-        let (hwnd, size) = (self.hwnd.0 as isize, self.px(THUMB));
+        let hwnd = self.hwnd.0 as isize;
         while let Some(url) = self.covers.take() {
+            let size = self.cover_size(&url);
             spawn_com(move || {
-                let p = cover(&url, size);
+                let p = cover(url.trim_end_matches(LARGER), size);
                 post(hwnd, Event::Thumb(url, p));
             });
         }
+    }
+
+    /// How large a small cover is, by the key it has in `covers`.
+    fn cover_size(&self, key: &str) -> i32 {
+        self.px(if key.ends_with(LARGER) { FACE } else { THUMB })
     }
 
     // ---- where things are ----
@@ -919,11 +994,12 @@ impl App {
             Hit::Like if song => self.rc(24, 350, 36, 36),
             Hit::Queue if song => self.rc(WIDTH - 24 - 36, 350, 36, 36),
             Hit::Back if self.title().is_some() => self.rc(10, 56, 32, 32),
-            Hit::About if matches!(self.page, Page::Songs(Place::Playlist(_))) => self.rc(WIDTH - 12 - 32, 56, 32, 32),
+            Hit::About if matches!(self.page, Page::Songs(Place::Playlist(_))) || self.page == Page::Songs(Place::Recent) && !self.history.is_empty() => self.rc(WIDTH - 12 - 32, 56, 32, 32),
             Hit::PlayAll | Hit::MixAll if matches!(self.page, Page::Songs(_)) && self.songs().len() > (hit == Hit::MixAll) as usize => {
-                let about = if matches!(self.page, Page::Songs(Place::Playlist(_))) { 32 } else { 0 };
+                let about = if self.place(Hit::About).w + self.place(Hit::Save).w > 0 { 32 } else { 0 };
                 self.rc(WIDTH - 12 - about - if hit == Hit::PlayAll { 32 } else { 66 }, 56, 32, 32)
             }
+            Hit::Save if self.savable() => self.rc(WIDTH - 12 - 32, 56, 32, 32),
             Hit::Play if self.mini() => self.rc(WIDTH - 90, y + 11, 34, 34),
             Hit::Next if self.mini() => self.rc(WIDTH - 54, y + 11, 34, 34),
             Hit::Mini if self.mini() => self.rc(8, y, WIDTH - 16, MINI),
@@ -957,8 +1033,8 @@ impl App {
         if let Some(m) = &self.menu {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
-        let controls = [Toast, Clear, Field, Library, More, Back, PlayAll, MixAll, About, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
-        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain((0..8).map(Choice)).find(|&h| self.place(h).has(x, y)) {
+        let controls = [Toast, Clear, Field, Library, More, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
+        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain((0..9).map(Choice)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
         if !self.list_area().has(x, y) {
@@ -1414,6 +1490,11 @@ impl App {
 
     fn search(&mut self) {
         let q = self.query();
+        self.no_hints();
+        self.hints = None;
+        if let Some(link) = yt::link(&q) {
+            return self.follow(link, true);
+        }
         self.search_no += 1;
         self.results.clear();
         self.artists.clear();
@@ -1435,7 +1516,7 @@ impl App {
         self.redraw();
     }
 
-    /// The search box was clicked: show the last results again.
+    /// The search box was clicked: show what was there last again.
     fn open_list(&mut self) {
         self.typed = Some(Instant::now());
         if self.page == Page::Name {
@@ -1444,7 +1525,11 @@ impl App {
         if self.page == Page::Options {
             self.back();
         }
-        if self.page != Page::Results && !(self.results.is_empty() && self.artists.is_empty()) {
+        if self.query().is_empty() {
+            self.show_lately();
+        } else if self.hints.is_some() {
+            self.open(Page::Typing);
+        } else if self.page != Page::Results && !(self.results.is_empty() && self.artists.is_empty()) {
             let at = self.found_at;
             self.visit(Page::Results);
             self.roll(at, true);
@@ -1589,6 +1674,10 @@ impl App {
                 self.library.restore(i, playlist);
                 self.keep();
             }
+            Some(Offer::Undo(Undo::Forget(history))) => {
+                self.history = history;
+                self.history.save();
+            }
             None => {}
         }
         self.redraw();
@@ -1684,6 +1773,9 @@ impl App {
     /// Keeps what plays for the next time the app starts.
     fn remember(&self, at_once: bool) {
         session::save(&self.queue, self.pos.as_secs_f64(), at_once);
+        if at_once {
+            self.history.finish();
+        }
     }
 
     /// Goes back to what played when the app was closed, but doesn't play it yet.
@@ -1940,6 +2032,9 @@ impl App {
             } else {
                 self.nudge();
             }
+            if self.noted != self.play_no && self.heard() {
+                self.note();
+            }
             // Its cover should be there, but it doesn't wait forever.
             if self.fresh && (self.art().is_some() || self.pos.as_millis() > 1500) {
                 self.tell_name();
@@ -1957,6 +2052,11 @@ impl App {
                 }
             });
         }
+    }
+
+    /// The song has played for half a minute, or half of it has.
+    fn heard(&self) -> bool {
+        self.pos.as_secs() >= 30 || self.length() > 0.0 && self.pos.as_secs_f32() * 2.0 >= self.length()
     }
 
     fn shuffle(&mut self) {
@@ -2016,11 +2116,18 @@ impl App {
                 self.found_at = 0.0;
                 self.redraw();
             }
+            Event::Hints(no, hints) if no == self.hints_no => self.hints_came(hints),
+            Event::Linked(no, play, song) if no == self.search_no => self.link_came(play, song),
+            Event::Face(song, card) => {
+                self.history.meet(&song, card);
+                self.history.save();
+                self.redraw();
+            }
             Event::Shelf(no, page) => self.shelf_came(no, page),
             Event::Every(no, songs) => self.every_came(no, songs),
             Event::Thumb(url, picture) => {
                 // (One asked for before the display scaling changed has the wrong size.)
-                if picture.as_ref().is_none_or(|p| p.size == self.px(THUMB)) {
+                if picture.as_ref().is_none_or(|p| p.size == self.cover_size(&url)) {
                     self.covers.arrived(url, picture);
                 } else {
                     self.covers.busy.retain(|b| *b != url);
@@ -2108,14 +2215,13 @@ impl App {
             }
             Hit::Clear if self.page == Page::Name => self.back(),
             Hit::Clear => {
-                if self.page == Page::Results {
+                if matches!(self.page, Page::Results | Page::Typing) {
                     self.visit(Page::Home);
                 }
                 self.typed = Some(Instant::now());
-                unsafe {
-                    _ = SetWindowTextW(self.edit, w!(""));
-                    _ = SetFocus(Some(self.edit));
-                }
+                self.write("");
+                self.show_lately();
+                unsafe { _ = SetFocus(Some(self.edit)) };
             }
             Hit::Library => self.visit(if self.page == Page::Library { Page::Home } else { Page::Library }),
             Hit::Like => {
@@ -2146,9 +2252,17 @@ impl App {
             Hit::Shuffle => self.shuffle(),
             Hit::Repeat => self.repeat(),
             Hit::About => {
-                if let Page::Songs(Place::Playlist(no)) = self.page {
-                    let items = self.playlist_items(no, false);
-                    self.show_menu(Topic::Playlist(no), items, None, self.place(Hit::About), true);
+                let spot = self.place(Hit::About);
+                match self.page {
+                    Page::Songs(Place::Playlist(no)) => self.show_menu(Topic::Playlist(no), self.playlist_items(no, false), None, spot, true),
+                    Page::Songs(Place::Recent) => self.show_menu(Topic::Recent, vec![Do::ForgetAll], None, spot, true),
+                    _ => {}
+                }
+            }
+            Hit::Save => self.save_shelf(),
+            Hit::Face(i) => {
+                if let Some(card) = self.history.faces(MANY_FACES).get(i).cloned() {
+                    self.show_shelf(Kind::Artist, self.history.who(card));
                 }
             }
             Hit::Heart(n) => {
@@ -2186,6 +2300,7 @@ impl App {
                     self.unqueue(no);
                 }
             }
+            Hit::Empty(n) if self.lines().get(n) == Some(&Line::Lately) => self.forget(None),
             Hit::Empty(_) => {
                 let gone = self.queue.clear();
                 self.unqueued(gone);
@@ -2208,13 +2323,20 @@ impl App {
         match self.lines().get(n) {
             Some(&Line::Song(i)) => self.pick(i),
             Some(&Line::Next(i)) => self.jump(self.queue.next()[i].no),
+            Some(&Line::Hint(i)) => {
+                if let Some(words) = self.hints.as_ref().and_then(|h| h.words.get(i)).cloned() {
+                    self.write(&words);
+                    self.search();
+                }
+            }
             Some(Line::Liked) => self.open(Page::Songs(Place::Liked)),
+            Some(Line::Recent) => self.open(Page::Songs(Place::Recent)),
             Some(&Line::Playlist(no)) if self.page == Page::Choose => self.add_to(no),
             Some(&Line::Playlist(no)) => self.open(Page::Songs(Place::Playlist(no))),
             Some(Line::New) => self.ask_name(Naming::New(self.choosing.clone().filter(|_| self.page == Page::Choose))),
             Some(&line @ (Line::Artist(_) | Line::Album(_))) => {
                 if let Some(card) = self.card_on(line).cloned() {
-                    self.show_shelf(matches!(line, Line::Artist(_)), card);
+                    self.show_shelf(if matches!(line, Line::Artist(_)) { Kind::Artist } else { Kind::Album }, card);
                 }
             }
             Some(Line::Every) => {
@@ -2222,7 +2344,7 @@ impl App {
                     self.open(Page::Songs(Place::Every(no)));
                 }
             }
-            Some(Line::Head(_) | Line::Label(_)) | None => {}
+            Some(Line::Head(_) | Line::Label(_) | Line::Lately | Line::Faces) | None => {}
         }
     }
 
@@ -2257,6 +2379,9 @@ impl App {
         }
         if let (Line::Song(i), Page::Songs(Place::Playlist(no))) = (line, self.page) {
             items.push(Do::TakeOut(no, i));
+        }
+        if self.lately() || self.page == Page::Songs(Place::Recent) {
+            items.push(Do::Forget);
         }
         if !song.artist.is_empty() && !self.at_artist(&song) {
             items.push(Do::Artist);
@@ -2302,6 +2427,8 @@ impl App {
                     self.keep();
                 }
             }
+            (Do::Forget, Topic::Song(s)) => self.forget(Some(&s.id)),
+            (Do::ForgetAll, _) => self.forget(None),
             (Do::Artist, Topic::Song(s)) => self.go_to_artist(s),
             (Do::PlayAll, Topic::Playlist(no)) => self.play_all(Place::Playlist(no), false),
             (Do::EnqueueAll, Topic::Playlist(no)) => self.enqueue(self.kept(Place::Playlist(no)).to_vec(), false),
@@ -2390,6 +2517,12 @@ impl App {
                 self.redraw();
             }
             3 => {
+                self.suggests = !self.suggests;
+                self.no_hints();
+                self.save();
+                self.redraw();
+            }
+            4 => {
                 self.set_glass(self.glass.is_none());
                 self.save();
                 self.redraw();
@@ -2466,7 +2599,7 @@ impl App {
         if self.menu.take().is_some() {
             self.redraw();
         }
-        if !matches!(self.page, Page::Home | Page::Options) && self.list_area().has(x, y) {
+        if !self.on_song() && self.page != Page::Options && self.list_area().has(x, y) {
             self.roll(self.scroll_to - turns * self.px(ROW) as f32 * 2.0, false);
         } else if self.page != Page::Options && self.song().is_some() {
             self.set_volume(self.volume + turns * 0.04);
@@ -2486,7 +2619,11 @@ impl App {
             // One step back at a time, and then away.
             VK_ESCAPE if self.menu.take().is_some() => self.redraw(),
             VK_ESCAPE if self.page != Page::Home => self.back(),
-            VK_ESCAPE if typing && self.has_text() => unsafe { _ = SetWindowTextW(self.edit, w!("")) },
+            VK_ESCAPE if typing && self.has_text() => {
+                self.no_hints();
+                self.hints = None;
+                self.write("");
+            }
             VK_ESCAPE => self.dismiss(),
             VK_SPACE => self.toggle(),
             k @ (VK_DOWN | VK_UP) => {
@@ -2577,7 +2714,7 @@ impl App {
         };
         let style = Style::NAMES[self.style as usize];
         if let Some(p) = settings_path() {
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={}\nshortcut={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.glass.is_some(), self.wants_shortcut, self.pinned, self.volume);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.glass.is_some(), self.wants_shortcut, self.suggests, self.pinned, self.volume);
             _ = std::fs::write(p, s);
         }
     }
@@ -2783,6 +2920,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 DANCE => a.dance(),
                 TELL => a.told(),
                 GLASS => a.look_behind(glass::Why::Watch),
+                SUGGEST => a.suggest(),
                 FRAME if a.busy() => a.step(),
                 FRAME => {}
                 _ => a.rest(),
@@ -2860,7 +2998,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 a.touch();
                 // Enter searches again now, rather than play the chosen line.
                 a.selected = None;
-                a.redraw();
+                a.typing();
             }),
             WM_DPICHANGED => with(|a| {
                 let old = std::mem::replace(&mut a.dpi, (wp.0 & 0xffff) as i32);
@@ -3056,9 +3194,14 @@ pub fn run() -> Result<()> {
             lift: None,
             autostart: false,
             library,
+            history: History::open(),
+            noted: 0,
             choosing: None,
             naming: None,
             aside: String::new(),
+            suggests: setting(&saved, "suggest").unwrap_or(true),
+            hints: None,
+            hints_no: 0,
             results: vec![],
             artists: vec![],
             first_artist: false,
@@ -3104,7 +3247,7 @@ pub fn run() -> Result<()> {
             app.set_glass(true);
         }
         app.resume(session::open());
-        if app.song().is_none() && !app.library.is_empty() {
+        if app.song().is_none() && app.history.is_empty() && !app.library.is_empty() {
             app.visit(Page::Library);
         }
         if app.wants_shortcut {
