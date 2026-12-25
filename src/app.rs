@@ -241,7 +241,7 @@ enum Hit {
     Size(usize),
     /// How long songs overlap.
     Smooth(usize),
-    /// The ✕ in the corner. It closes the app, not only the panel.
+    /// The ✕ in the corner. It asks whether to put the panel away or to close the app.
     Quit,
     /// A line of the menu, and everything outside the menu.
     Item(usize),
@@ -364,6 +364,8 @@ enum Topic {
     Song(Song),
     Playlist(u32),
     Recent,
+    /// SideTune itself, under the ✕.
+    App,
 }
 
 /// What a menu can do.
@@ -385,6 +387,9 @@ enum Do {
     EnqueueAll,
     Rename,
     Delete,
+    /// Puts the panel away, and closes the app.
+    Hide,
+    Quit,
 }
 
 /// A short message at the bottom, that may offer something to click.
@@ -1271,7 +1276,14 @@ impl App {
 
     /// Esc: leave now, even with the mouse on the panel.
     fn dismiss(&mut self) {
-        if !self.pinned && self.open {
+        if !self.pinned {
+            self.put_away();
+        }
+    }
+
+    /// The same, but also if it's pinned open: it was asked for by name.
+    fn put_away(&mut self) {
+        if self.open {
             self.dismissed = Some(self.mouse());
             self.conceal();
         }
@@ -2396,7 +2408,11 @@ impl App {
                 self.save();
                 self.redraw();
             }
-            Hit::Quit => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
+            // Many take a ✕ for "put this away", so it doesn't stop the music by itself.
+            Hit::Quit => {
+                let by = self.place(Hit::Quit);
+                self.show_menu(Topic::App, vec![Do::Hide, Do::Quit], None, by, true);
+            }
             Hit::Bar | Hit::Volume => {
                 self.drag = Some(hit);
                 unsafe { SetCapture(self.hwnd) };
@@ -2489,7 +2505,7 @@ impl App {
         // Not over the search box: that's a window of its own, and would cover the menu.
         let (top, bottom) = (self.px(LIST - 4), self.px(HEIGHT - 6));
         let x = if button { by.x + by.w - w } else { by.x }.min(self.px(WIDTH - 8) - w).max(self.px(8));
-        let below = by.y + by.h + gap;
+        let below = (by.y + by.h + gap).max(top);
         let above = by.y - gap - h;
         // Without room for all of it on either side, it covers as little of the button as it can.
         let y = if below + h - bottom <= (top - above).max(0) { below.min(bottom - h) } else { above.max(top) };
@@ -2523,6 +2539,8 @@ impl App {
             (Do::Rename, Topic::Playlist(no)) => self.ask_name(Naming::Rename(no)),
             (Do::Delete, Topic::Playlist(no)) if menu.sure => self.delete(no),
             // It takes a second click.
+            (Do::Hide, _) => self.put_away(),
+            (Do::Quit, _) => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
             (Do::Delete, about) => self.menu = Some(Menu { about, sure: true, ..menu }),
             _ => {}
         }

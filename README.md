@@ -66,7 +66,7 @@ These few are enough to start:
 | Right-click a song | Play it next, add it to the queue or a playlist, or like it |
 | Scroll over the player | Change the volume |
 | Drag an empty part of the player | Move it along the edge, or to another edge or screen |
-| Click ✕ in the corner | Close SideTune, music and all |
+| Click ✕ in the corner | Hide the player while music goes on, or quit SideTune |
 
 <details>
 <summary><b>Everything you can click and press</b></summary>
@@ -100,7 +100,7 @@ These few are enough to start:
 | Scroll over the player | Change the volume |
 | Press Space (after clicking a result) | Play or pause |
 | Click ⋯ at the top | Open the options |
-| Click ✕ in the corner | Close SideTune, music and all |
+| Click ✕ in the corner | Hide the player while music goes on, or quit SideTune |
 
 </details>
 

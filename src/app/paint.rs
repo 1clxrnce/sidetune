@@ -1,7 +1,7 @@
 //! What the panel looks like.
 
 use super::*;
-use crate::draw::{INK, RED};
+use crate::draw::INK;
 
 const SHUFFLE: &str = "\u{e8b1}";
 
@@ -85,12 +85,7 @@ impl App {
         self.icon(c, Hit::Home, "\u{e80f}", f.icon, if self.lately() { self.look.accent } else { dim });
         self.icon(c, Hit::Library, "\u{e8f1}", f.icon, if library { self.look.accent } else { dim });
         self.icon(c, Hit::More, "\u{e712}", f.icon, if self.on_options() { self.look.accent } else { dim });
-        // Red, as on any other window.
-        let (quit, on) = (self.place(Hit::Quit), self.hover == Hit::Quit);
-        if on {
-            c.round(quit, quit.h as f32 / 2.0, RED, 1.0);
-        }
-        c.text("\u{e8bb}", quit, f.icon_small, if on { WHITE } else { dim }, Align::Center);
+        self.icon(c, Hit::Quit, "\u{e8bb}", f.icon_small, dim);
         if let Some((title, more)) = self.title() {
             self.icon(c, Hit::Back, "\u{e72b}", f.icon_small, dim);
             let lines = if more.is_empty() { [54, 0] } else { [47, 65] };
@@ -548,6 +543,9 @@ impl App {
                 Do::Rename => ("\u{e70f}", "Rename"),
                 Do::Delete if menu.sure => ("\u{e74d}", "Click again to delete"),
                 Do::Delete => ("\u{e74d}", "Delete playlist"),
+                Do::Hide if !self.paused => ("\u{ed1a}", "Hide, keep playing"),
+                Do::Hide => ("\u{ed1a}", "Hide"),
+                Do::Quit => ("\u{e7e8}", "Quit SideTune"),
             };
             let warn = *item == Do::Delete && menu.sure;
             let (color, faint) = if warn { (draw::WARN, draw::WARN) } else { (TEXT, draw::hint(self.look.card)) };
