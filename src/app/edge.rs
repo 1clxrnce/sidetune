@@ -6,6 +6,8 @@ use crate::notch::{self, CHANGE, GROW, Label, Pose, SHRINK, Scene, Shot, Shown};
 
 /// How long the name of a new song stays.
 const TELLING: u32 = 4200;
+/// And what a key has done.
+const SAYING: u32 = 1600;
 /// How long the panel is away before it forgets which page was open.
 const SAME: Duration = Duration::from_secs(10);
 /// Between two movements of the sound bars. (Windows' timers come about every 16 ms.)
@@ -26,9 +28,9 @@ impl App {
             Style::Off => return Shown::Gone,
         }
         match &self.notch.name {
+            Some(name) if self.telling && (self.saying || self.song().is_some() && !self.paused) => Shown::Name(name.w),
             _ if self.song().is_none() => Shown::Idle,
             _ if self.paused => Shown::Still,
-            Some(name) if self.telling => Shown::Name(name.w),
             _ => Shown::Playing,
         }
     }
@@ -132,6 +134,7 @@ impl App {
         self.notch.jump(to);
         self.sync();
         self.nudge();
+        self.look_beside();
     }
 
     /// The panel is about to come. If it was away for a while, it starts from the song playing.
@@ -198,7 +201,9 @@ impl App {
         let art = self.art.as_deref().filter(|a| self.pos < Duration::from_millis(1500) || self.song().is_some_and(|s| s.thumb == a.url));
         let covers = art.map_or_else(|| vec![&self.blank], |a| vec![&a.notch[0], &a.notch[1], &a.small, &a.notch[2], &a.big]);
         let accent = if self.paused { draw::mix(0x5b5c66, self.look.accent, 0.55) } else { self.look.accent };
-        self.notch.draw(middle, &Scene { edge: self.edge, scale, accent, done, covers }, bars);
+        let shades = self.glass_notch.then_some(self.shades);
+        let accent = shades.iter().flatten().fold(accent, |a, s| draw::over(a, draw::pack(*s)));
+        self.notch.draw(middle, &Scene { edge: self.edge, scale, accent, shades, done, covers }, bars);
     }
 
     /// The sound bars only move while someone can see them.
@@ -234,8 +239,8 @@ impl App {
     pub(super) fn tell_name(&mut self) {
         self.fresh = false;
         if self.tab_on && !self.open && !self.paused && self.style == Style::Full {
-            self.notch.name = self.name_label();
-            self.telling = true;
+            self.notch.name = self.song().and_then(|s| self.label(&s.title, &s.artist));
+            (self.telling, self.saying) = (true, false);
             unsafe { SetTimer(Some(self.hwnd), TELL, TELLING, None) };
             self.nudge();
         }
@@ -243,38 +248,117 @@ impl App {
 
     pub(super) fn told(&mut self) {
         unsafe { _ = KillTimer(Some(self.hwnd), TELL) };
-        self.telling = false;
+        (self.telling, self.saying) = (false, false);
         self.nudge();
     }
 
-    /// The song's name and who it's by: beside each other at the top, where it's flat, and
-    /// below each other at the sides.
-    fn name_label(&self) -> Option<Label> {
-        let (song, f, scale) = (self.song()?, &self.notch_fonts, self.scale());
+    /// Shows what a key has done, for a moment. Only the full notch has room for that.
+    pub(super) fn say_on_notch(&mut self, what: Option<Label>) {
+        if !self.tab_on || self.open || self.style != Style::Full || what.is_none() {
+            return;
+        }
+        if self.paused || self.song().is_none() {
+            self.notch.still();
+        }
+        self.notch.name = what;
+        (self.telling, self.saying) = (true, true);
+        unsafe { SetTimer(Some(self.hwnd), TELL, SAYING, None) };
+        self.nudge();
+    }
+
+    /// The volume, as a small bar.
+    pub(super) fn volume_label(&self) -> Option<Label> {
+        let (f, scale, flat) = (&self.notch_fonts, self.scale(), self.edge == Edge::Top);
+        let px = |v: f32| (v * scale).round() as i32;
+        let (w, h, line, thick) = (px(if flat { 156.0 } else { 120.0 }), notch::name_room(self.edge, scale).1, px(19.0), px(4.0));
+        let mut c = Canvas::on_screen(w, h).ok()?;
+        let volume = if self.muted { 0.0 } else { self.volume };
+        c.text("Volume", Rc { x: 0, y: 0, w, h: if flat { h } else { line } }, f.bold, TEXT, Align::Left);
+        let bar = if flat { Rc { x: px(56.0), y: (h - thick) / 2, w: w - px(56.0), h: thick } } else { Rc { x: 0, y: line + px(7.0), w, h: thick } };
+        if !flat {
+            c.text(&format!("{:.0}%", volume * 100.0), Rc { x: 0, y: 0, w, h: line }, f.small, FAINT, Align::Right);
+        }
+        c.round(bar, thick as f32 / 2.0, WHITE, 0.22);
+        c.round(Rc { w: (bar.w as f32 * volume).round() as i32, ..bar }, thick as f32 / 2.0, self.look.accent, 1.0);
+        Some(Label { w, h, pixels: c.pixels().to_vec() })
+    }
+
+    /// A song's name and who it's by, or two other texts: beside each other at the top, where
+    /// it's flat, and below each other at the sides.
+    pub(super) fn label(&self, name: &str, more: &str) -> Option<Label> {
+        let (f, scale) = (&self.notch_fonts, self.scale());
         let px = |v: f32| (v * scale).round() as i32;
         let (room, h) = notch::name_room(self.edge, scale);
         let mut c = Canvas::on_screen(room, h).ok()?;
         // (One more, or the last letter may count as too much.)
         let long = |text: &str, font| if text.is_empty() { 0 } else { c.width(text, font) + 1 };
-        let (flat, artist) = (self.edge == Edge::Top, long(&song.artist, f.small));
+        let (flat, artist) = (self.edge == Edge::Top, long(more, f.small));
         let gap = if flat && artist > 0 { px(8.0) } else { 0 };
-        let fits = long(&song.title, f.bold) <= room - gap - if flat { artist } else { 0 };
-        let text = if fits { &song.title } else { short(&song.title) };
+        let fits = long(name, f.bold) <= room - gap - if flat { artist } else { 0 };
+        let text = if fits { name } else { short(name) };
         let title = long(text, f.bold);
         let w = if flat {
             let title = title.min(room - gap - artist.min(px(56.0)));
             let artist = artist.min(room - gap - title);
             c.text(text, Rc { x: 0, y: 0, w: title, h }, f.bold, TEXT, Align::Left);
-            c.text(&song.artist, Rc { x: title + gap, y: 0, w: artist, h }, f.small, FAINT, Align::Left);
+            c.text(more, Rc { x: title + gap, y: 0, w: artist, h }, f.small, FAINT, Align::Left);
             title + gap + artist
         } else {
             let (w, line) = (title.max(artist).min(room), px(19.0));
             c.text(text, Rc { x: 0, y: 0, w, h: line }, f.bold, TEXT, Align::Left);
-            c.text(&song.artist, Rc { x: 0, y: line, w, h: h - line }, f.small, FAINT, Align::Left);
+            c.text(more, Rc { x: 0, y: line, w, h: h - line }, f.small, FAINT, Align::Left);
             w
         };
         let pixels = c.pixels().chunks_exact(room as usize).flat_map(|line| line[..w as usize].to_vec()).collect();
         Some(Label { w, h, pixels })
+    }
+
+    // ---- glass ----
+
+    pub(super) fn set_glass_notch(&mut self, on: bool) {
+        self.glass_notch = on;
+        self.look_beside();
+        self.nudge();
+    }
+
+    /// Asks for the colours next to the notch, while it's at rest.
+    pub(super) fn look_beside(&mut self) {
+        if !self.glass_notch || self.looking || !self.tab_on || !self.awake || self.open || self.notch.moving() || self.notch.panel.is_some() {
+            return;
+        }
+        self.looking = true;
+        let (pose, (x, y), scale) = (self.pose(), self.spots().middle, self.scale());
+        let [l, t, r, b] = pose.body.map(|v| v as i32);
+        // (A bit away from it, because of its rim.)
+        let (gap, deep) = ((5.0 * scale) as i32, (22.0 * scale) as i32);
+        let area = match self.edge {
+            Edge::Top => Rc { x: x + l, y: y + b + gap, w: r - l, h: deep },
+            Edge::Left => Rc { x: x + r + gap, y: y + t, w: deep, h: b - t },
+            Edge::Right => Rc { x: x + l - gap - deep, y: y + t, w: deep, h: b - t },
+        };
+        let (hwnd, along, how) = (self.hwnd.0 as isize, self.edge == Edge::Top, self.strength);
+        spawn(move || post(hwnd, Event::Beside(glass::shades(area, along, how))));
+    }
+
+    /// An answer to that. The notch changes to it slowly.
+    pub(super) fn beside(&mut self, new: Option<Shades>) {
+        self.looking = false;
+        if let Some(new) = new
+            && glass::differ(&new, &self.shades_to, 4.0)
+        {
+            self.shades_to = new;
+            unsafe { SetTimer(Some(self.hwnd), SHADE, 30, None) };
+        }
+    }
+
+    pub(super) fn shade(&mut self) {
+        if glass::fade(&mut self.shades, &self.shades_to) {
+            unsafe { _ = KillTimer(Some(self.hwnd), SHADE) };
+        }
+        // (While it moves, it's drawn anyway.)
+        if self.glass_notch && self.tab_on && !self.notch.moving() {
+            self.draw_notch(false);
+        }
     }
 
     // ---- its size ----

@@ -21,12 +21,14 @@ that's too much, choose the little notch, which is only a thin line, or none at 
 | Point at the notch (or click it) | Bring the player out |
 | Move the mouse away, or press Esc | Send it back at once; music goes on |
 | Press Ctrl+Alt+M | Bring the player out from any app, ready to type; again to send it back |
+| Press Ctrl+Alt+L | Like the song playing, or stop liking it, from any app |
+| Press Ctrl+Alt+↑ or ↓ | Change the volume from any app |
 | Press the media keys on your keyboard | Play, pause or skip |
 | Click the icon beside the clock | Bring the player out, or send it back |
-| Right-click that icon | Pause, skip, choose the notch and its size, or quit |
+| Right-click that icon | Pause, skip, set the sleep timer, choose the notch and its size, or quit |
 | Type | Get suggestions: searches, artists, songs and albums |
 | Press Enter | Search songs and artists |
-| Click the empty search box | See the artists and songs you played last |
+| Click the house at the top, or the empty search box | Go to the home page, with the artists and songs you played last |
 | Paste a link | Open a song, playlist, album or artist from YouTube Music or YouTube |
 | Click + beside a playlist's name | Keep a playlist from a link in your library |
 | Click an artist | See their popular songs, all songs, albums and singles |
@@ -41,29 +43,41 @@ that's too much, choose the little notch, which is only a thin line, or none at 
 | Drag an empty part of the player | Move it along the edge, or to another edge or screen |
 | Scroll over the player | Change the volume |
 | Press Space (after clicking a result) | Play or pause |
-| Click ⋯ at the top | Keep it open, start with Windows, turn Ctrl+Alt+M, suggestions or the glass off, choose the edge, the notch and its size, or quit |
+| Click ⋯ at the top | Open the options, or quit |
+
+The options are a short list, and each line opens a small page:
+
+- **Sleep timer**: the music stops after 15 or 30 minutes, an hour, or at the end of the
+  song. It fades away over the last 20 seconds.
+- **Look**: clear, medium or frosted glass, or the colours of the album cover.
+- **Notch**: its place, how much of it there is, its size, and whether it's glass too.
+- **General**: keep the player open, start with Windows, suggestions, and the keyboard shortcuts.
+
+After a shortcut, the notch shows for a moment what it did.
 
 It stays out while you type. Opened with the icon or the keys, it waits a few seconds for
 your mouse. If you come back within ten seconds, you're still on the same page. It hides itself, notch and all,
 while something is full screen.
 
-The player looks like frosted glass: it takes on the colours of whatever is behind it, on every
+The player looks like glass: it takes on the colours of whatever is behind it, on every
 page, and follows along when that changes or when you move it. To do that it copies that
 part of the screen every now and then. The copy stays in memory and is never saved or sent.
-For colours from the album cover instead, click ⋯ and turn Glass off.
+For colours from the album cover instead, click ⋯, then Look.
+
+The notch can be glass as well. It takes the colours right next to it, about once a second.
 
 Windows 11 keeps new icons behind the ^ beside the clock. To see SideTune's all the time,
 drag it from there to the taskbar.
 
 At the top, the notch lies over the title bars of other windows. If it's in the way there,
-drag the player along the edge, and the notch goes with it. Or click ⋯ and choose size S,
-Little, or Off. Without a notch, the icon beside the clock and Ctrl+Alt+M open the player.
+drag the player along the edge, and the notch goes with it. Or click ⋯, then Notch, and choose
+size S, Little, or Off. Without a notch, the icon beside the clock and Ctrl+Alt+M open the player.
 
 ## Suggestions, links and what you played
 
 To suggest something, YouTube Music has to know what you've typed so far. So while you type,
 the text is sent to it each time you pause, not only when you press Enter. If you don't want
-that, click ⋯ and turn "Suggest while I type" off. (Pasted links then open when you press Enter.)
+that, click ⋯, then General, and turn "Suggest while I type" off. (Pasted links then open when you press Enter.)
 
 A link to a song shows the song, and Enter plays it. A playlist opens as a page: play it,
 shuffle it, or click + to keep a copy in your library. The copy doesn't change when the
@@ -120,6 +134,7 @@ seeking against the real service.
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
   what it looks like, `src/app/typed.rs` has the suggestions and links, `src/app/artist.rs` the
   search and the pages of artists, albums and shared playlists,
+  `src/app/options.rs` the options, the sleep timer and the shortcuts,
   `src/app/edge.rs` tells the notch what to show, and `src/app/tray.rs` is
   the icon beside the clock.
 - `src/notch.rs` draws the notch and moves it. `src/meter.rs` listens to the song for its bars.

@@ -30,7 +30,7 @@ use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, GUID, PCWSTR, w};
 
-use crate::glass::{self, Glass};
+use crate::glass::{self, Glass, Shades, Strength};
 use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, Stamp, WHITE, colorref, wide};
 use crate::library::{self, Library, Playlist};
 use crate::media::{self, Media};
@@ -44,11 +44,13 @@ use crate::yt::{self, Card, Song};
 
 mod artist;
 mod edge;
+mod options;
 mod paint;
 mod tray;
 mod typed;
 
 use artist::{Found, Kind, Shelf};
+use options::{Group, Opt};
 use tray::Tray;
 
 // Sizes, in pixels at 100% display scaling.
@@ -59,6 +61,9 @@ const GAP: i32 = 10;
 const ART: i32 = 192;
 const THUMB: i32 = 38;
 const LIST: i32 = 58;
+/// The buttons beside the search box, and what they leave for it.
+const TOP: i32 = 28;
+const FIELD_WIDTH: i32 = WIDTH - 24 - 3 * TOP - 4;
 const ROW: i32 = 50;
 /// The title of a page, above its list.
 const HEAD: i32 = 36;
@@ -73,11 +78,6 @@ const FACES: i32 = 82;
 const MANY_FACES: usize = 5;
 /// The song playing, at the bottom while something else fills the panel.
 const MINI: i32 = 56;
-const OPTION: i32 = 33;
-/// The options' lines with something to choose: the edge, and the notch's style and size.
-const POSITION: usize = 5;
-const STYLE: usize = 6;
-const SIZE: usize = 7;
 const MENU: i32 = 210;
 const ITEM: i32 = 34;
 
@@ -104,9 +104,14 @@ const TELL: usize = 8;
 const FRAME: usize = 9;
 const GLASS: usize = 10;
 const SUGGEST: usize = 11;
+const SLEEP: usize = 12;
+const SHADE: usize = 13;
 
-/// The number of the search shortcut.
+/// Numbers for the keys that work in every app. The first opens the search.
 const SHORTCUT: i32 = 1;
+const LIKE: i32 = 2;
+const LOUDER: i32 = 3;
+const QUIETER: i32 = 4;
 
 /// How long the mouse rests on the notch before the panel comes out, so that passing by (or
 /// using the scroll bar beneath) doesn't open it.
@@ -162,6 +167,8 @@ enum Event {
     AudioLost,
     /// The glass has looked at what's behind it, and whether that's changing.
     Glass(bool),
+    /// The colours beside the notch.
+    Beside(Option<Shades>),
     /// A media key.
     Key(media::Key),
     /// The library couldn't be written.
@@ -182,6 +189,7 @@ enum Hit {
     Nothing,
     Field,
     Clear,
+    Home,
     Library,
     More,
     /// For the song playing: the heart, the button for adding it to a playlist, and who it's by.
@@ -269,7 +277,8 @@ enum Page {
     Choose,
     /// A playlist gets its name. It's typed in the search box.
     Name,
-    Options,
+    /// The options, or some of them.
+    Options(Option<Group>),
 }
 
 /// Where songs are kept.
@@ -494,7 +503,9 @@ struct App {
     look: Look,
     /// The cover's accent. The glass may need it lighter.
     accent: u32,
+    /// If the panel is glass, and what kind.
     glass: Option<Glass>,
+    strength: Strength,
     /// The brightest colour of the glass on the panel. None while the cover is behind it.
     shine: Option<u32>,
     /// How long until the glass looks again.
@@ -512,9 +523,14 @@ struct App {
     notch_fonts: Fonts,
     tray: Tray,
     media: Option<Media>,
-    /// Ctrl+Alt+M opens the search, and whether it should. (Another app may have it.)
-    shortcut: bool,
-    wants_shortcut: bool,
+    /// The keys that work in every app are on. (Another app may have some of them.)
+    wants_keys: bool,
+
+    /// The sleep timer's choice, and when the time is up, if it's not the song that decides.
+    nap: usize,
+    nap_end: Option<Instant>,
+    /// How much of the volume is left while the music fades away.
+    fade: f32,
 
     /// Stays open without the mouse on it.
     pinned: bool,
@@ -548,8 +564,15 @@ struct App {
     hovering: bool,
     /// The song began while the panel was away, and nobody has seen its name yet.
     fresh: bool,
-    /// The notch shows its name.
+    /// The notch shows its name, or (`saying`) what a key has done.
     telling: bool,
+    saying: bool,
+    /// The notch is glass too: its colours now, the ones it's on the way to, and whether
+    /// somebody is looking for new ones.
+    glass_notch: bool,
+    shades: Shades,
+    shades_to: Shades,
+    looking: bool,
     /// The sound bars are moving.
     dancing: bool,
     levels: Arc<Levels>,
@@ -827,6 +850,9 @@ impl App {
             Page::Library => Some(("Library".into(), String::new())),
             Page::Songs(place @ Place::Shelf(no)) => Some((self.name_of(place), self.shelf(no).map_or(String::new(), Shelf::about))),
             Page::Songs(place) => Some((self.name_of(place), count(self.kept(place).len()))),
+            Page::Options(None) => Some(("Options".into(), String::new())),
+            Page::Options(Some(Group::Sleep)) => Some(("Sleep timer".into(), self.nap_end.map_or(String::new(), |_| format!("Music stops in {}", self.nap_left())))),
+            Page::Options(Some(g)) => Some((format!("{g:?}"), String::new())),
             Page::Choose => Some(("Add to playlist".into(), self.choosing.as_ref().map_or(String::new(), |s| s.title.clone()))),
             _ => None,
         }
@@ -973,10 +999,11 @@ impl App {
         let song = self.on_song();
         let y = HEIGHT - MINI - 8;
         match hit {
-            Hit::Field => self.rc(12, 12, WIDTH - 24 - 68, 36),
-            Hit::Clear if matches!(self.page, Page::Results | Page::Name) || self.has_text() => self.rc(12 + WIDTH - 24 - 68 - 32, 14, 30, 32),
-            Hit::Library => self.rc(WIDTH - 12 - 64, 14, 32, 32),
-            Hit::More => self.rc(WIDTH - 12 - 32, 14, 32, 32),
+            Hit::Field => self.rc(12, 12, FIELD_WIDTH, 36),
+            Hit::Clear if matches!(self.page, Page::Results | Page::Name) || self.has_text() => self.rc(12 + FIELD_WIDTH - 32, 14, 30, 32),
+            Hit::Home => self.rc(WIDTH - 12 - 3 * TOP, 16, TOP, TOP),
+            Hit::Library => self.rc(WIDTH - 12 - 2 * TOP, 16, TOP, TOP),
+            Hit::More => self.rc(WIDTH - 12 - TOP, 16, TOP, TOP),
             Hit::Bar if song => self.rc(24, 316, WIDTH - 48, 16),
             Hit::Prev if song => self.rc(WIDTH / 2 - 24 - 18 - 40, 348, 40, 40),
             Hit::Play if song => self.rc(WIDTH / 2 - 24, 344, 48, 48),
@@ -1009,23 +1036,12 @@ impl App {
                 self.rc(16, bottom - h, WIDTH - 32, h)
             }
             Hit::Item(i) => self.menu.as_ref().map_or(Rc::default(), |m| Rc { x: m.spot.x, y: m.spot.y + self.px(6) + i as i32 * self.px(ITEM), w: m.spot.w, h: self.px(ITEM) }),
-            Hit::Choice(i) if self.page == Page::Options && ![POSITION, STYLE, SIZE].contains(&i) => self.option(i),
-            Hit::Dock(edge) if self.page == Page::Options => self.one_of_three(POSITION, edge as i32),
-            Hit::Style(style) if self.page == Page::Options => self.one_of_three(STYLE, style as i32),
-            Hit::Size(i) if self.page == Page::Options => self.one_of_three(SIZE, i as i32),
+            Hit::Choice(i) => self.whole_option(i),
+            Hit::Dock(edge) => self.one_of_three(Opt::Edge, edge as i32),
+            Hit::Style(style) => self.one_of_three(Opt::Style, style as i32),
+            Hit::Size(i) => self.one_of_three(Opt::Size, i as i32),
             _ => Rc::default(),
         }
-    }
-
-    /// A line of the options.
-    fn option(&self, i: usize) -> Rc {
-        self.rc(8, LIST + 4 + i as i32 * OPTION, WIDTH - 16, OPTION)
-    }
-
-    /// The first, second or third button at the end of it.
-    fn one_of_three(&self, i: usize, n: i32) -> Rc {
-        let (r, w, h) = (self.option(i), self.px(46), self.px(28));
-        Rc { x: r.x + r.w - self.px(10) - (3 - n) * w, y: r.y + (r.h - h) / 2, w, h }
     }
 
     fn hit(&self, x: i32, y: i32) -> Hit {
@@ -1033,8 +1049,8 @@ impl App {
         if let Some(m) = &self.menu {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
-        let controls = [Toast, Clear, Field, Library, More, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
-        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain((0..9).map(Choice)).find(|&h| self.place(h).has(x, y)) {
+        let controls = [Toast, Clear, Field, Home, Library, More, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
+        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
         if !self.list_area().has(x, y) {
@@ -1106,7 +1122,7 @@ impl App {
     /// Where the text in the search box is: a window of its own.
     fn typing_place(&self) -> Rc {
         let (f, h) = (self.place(Hit::Field), self.px(18));
-        Rc { x: f.x + self.px(36), y: f.y + (f.h - h) / 2, w: f.w - self.px(36 + 34), h }
+        Rc { x: f.x + self.px(34), y: f.y + (f.h - h) / 2, w: f.w - self.px(34 + 30), h }
     }
 
     /// Shows or hides the two windows as things stand.
@@ -1384,12 +1400,14 @@ impl App {
 
     // ---- glass ----
 
-    /// Turns the glass on or off.
+    /// Turns the glass on or off. On may also mean that it's another kind now.
     fn set_glass(&mut self, on: bool) {
-        self.glass = on.then(|| {
+        if !on {
+            self.glass = None;
+        } else if self.glass.is_none() {
             let hwnd = self.hwnd.0 as isize;
-            Glass::new([self.hwnd, self.tab], move |lively| post(hwnd, Event::Glass(lively)))
-        });
+            self.glass = Some(Glass::new([self.hwnd, self.tab], move |lively| post(hwnd, Event::Glass(lively))));
+        }
         if !on {
             self.set_look(Look::new(self.art.as_deref().map(|a| &a.big), self.px(WIDTH), self.px(HEIGHT)));
         } else if self.open {
@@ -1410,7 +1428,7 @@ impl App {
         let m = info.rcMonitor;
         let scale = self.dpi as f32 / 96.0;
         if let Some(g) = &mut self.glass {
-            g.ask(why, Rc { x, y, w: s.size.0, h: s.size.1 }, Rc { x: m.left, y: m.top, w: m.right - m.left, h: m.bottom - m.top }, scale);
+            g.ask(why, Rc { x, y, w: s.size.0, h: s.size.1 }, Rc { x: m.left, y: m.top, w: m.right - m.left, h: m.bottom - m.top }, scale, self.strength);
         }
     }
 
@@ -1522,9 +1540,7 @@ impl App {
         if self.page == Page::Name {
             return;
         }
-        if self.page == Page::Options {
-            self.back();
-        }
+        self.show_options(false);
         if self.query().is_empty() {
             self.show_lately();
         } else if self.hints.is_some() {
@@ -1937,6 +1953,9 @@ impl App {
             self.trouble = "Connection lost. Press play to go on".into();
             return self.redraw();
         }
+        if self.sleeps_now() {
+            return;
+        }
         if self.queue.repeat == Repeat::One {
             return self.seek(0.0);
         }
@@ -2079,7 +2098,7 @@ impl App {
 
     /// Volume as the ear hears it.
     fn loudness(&self) -> f32 {
-        if self.muted { 0.0 } else { self.volume * self.volume }
+        if self.muted { 0.0 } else { self.volume * self.volume * self.fade }
     }
 
     fn set_volume(&mut self, v: f32) {
@@ -2172,6 +2191,7 @@ impl App {
             Event::Ended(no) if no == self.play_no => self.ended(),
             Event::AudioLost => self.audio_lost(),
             Event::Glass(lively) => self.glazed(lively),
+            Event::Beside(new) => self.beside(new),
             Event::Key(media::Key::Next) => self.go(1, false),
             Event::Key(media::Key::Previous) => self.go(-1, false),
             Event::Key(key) if self.paused == (key == media::Key::Play) => self.toggle(),
@@ -2223,6 +2243,7 @@ impl App {
                 self.show_lately();
                 unsafe { _ = SetFocus(Some(self.edit)) };
             }
+            Hit::Home => self.go_home(),
             Hit::Library => self.visit(if self.page == Page::Library { Page::Home } else { Page::Library }),
             Hit::Like => {
                 if let Some(s) = self.song().cloned() {
@@ -2270,7 +2291,7 @@ impl App {
                     self.like(s);
                 }
             }
-            Hit::More => self.show_options(self.page != Page::Options),
+            Hit::More => self.show_options(!self.on_options()),
             Hit::Mini => self.visit(Page::Home),
             Hit::Prev => self.go(-1, false),
             Hit::Next => self.go(1, false),
@@ -2447,7 +2468,7 @@ impl App {
         {
             self.hover = self.hit(x, y);
         } else {
-            self.show_options(self.page != Page::Options);
+            self.show_options(!self.on_options());
         }
     }
 
@@ -2488,60 +2509,10 @@ impl App {
         self.redraw();
     }
 
-    fn show_options(&mut self, on: bool) {
-        if on {
-            self.autostart = starts_with_windows();
-            self.open(Page::Options);
-        } else if self.page == Page::Options {
-            self.back();
-        }
-    }
-
-    fn choose(&mut self, i: usize) {
-        match i {
-            0 => self.pin(),
-            1 => {
-                set_starts_with_windows(!self.autostart);
-                self.autostart = starts_with_windows();
-                self.redraw();
-            }
-            2 => {
-                self.wants_shortcut = !self.shortcut;
-                if !self.wants_shortcut {
-                    unsafe { _ = UnregisterHotKey(Some(self.hwnd), SHORTCUT) };
-                    self.shortcut = false;
-                } else if !self.take_shortcut() {
-                    self.tell("Another app uses Ctrl+Alt+M".into(), None);
-                }
-                self.save();
-                self.redraw();
-            }
-            3 => {
-                self.suggests = !self.suggests;
-                self.no_hints();
-                self.save();
-                self.redraw();
-            }
-            4 => {
-                self.set_glass(self.glass.is_none());
-                self.save();
-                self.redraw();
-            }
-            _ => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
-        }
-    }
-
-    /// Asks Windows for Ctrl+Alt+M. False if another app has it.
-    fn take_shortcut(&mut self) -> bool {
-        self.shortcut = unsafe { RegisterHotKey(Some(self.hwnd), SHORTCUT, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_M.0.into()) }.is_ok();
-        self.shortcut
-    }
-
     /// Moves to another edge of the screen.
     fn dock(&mut self, edge: Edge) {
         if self.edge != edge {
             self.edge = edge;
-            self.back();
             self.hold(2500);
             self.slide();
             self.save();
@@ -2599,9 +2570,9 @@ impl App {
         if self.menu.take().is_some() {
             self.redraw();
         }
-        if !self.on_song() && self.page != Page::Options && self.list_area().has(x, y) {
+        if !self.on_song() && !self.on_options() && self.list_area().has(x, y) {
             self.roll(self.scroll_to - turns * self.px(ROW) as f32 * 2.0, false);
-        } else if self.page != Page::Options && self.song().is_some() {
+        } else if !self.on_options() && self.song().is_some() {
             self.set_volume(self.volume + turns * 0.04);
         }
     }
@@ -2713,8 +2684,9 @@ impl App {
             Edge::Right => "right",
         };
         let style = Style::NAMES[self.style as usize];
+        let glass = if self.glass.is_some() { Strength::NAMES[self.strength as usize] } else { "off" };
         if let Some(p) = settings_path() {
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.glass.is_some(), self.wants_shortcut, self.suggests, self.pinned, self.volume);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume);
             _ = std::fs::write(p, s);
         }
     }
@@ -2742,6 +2714,13 @@ fn dropped(edge: Edge, r: RECT, screen: RECT, near: i32) -> Edge {
 fn saved_style(text: &str) -> Style {
     let i = Style::NAMES.iter().position(|n| setting::<String>(text, "style").as_deref() == Some(n));
     Style::ALL[i.unwrap_or(0)]
+}
+
+/// Whether the panel is glass, and what kind. (Before there were kinds, it said "true" or "false".)
+fn saved_glass(text: &str) -> (bool, Strength) {
+    let how = setting::<String>(text, "glass").unwrap_or_default();
+    let i = Strength::NAMES.iter().position(|n| *n == how);
+    (how != "off" && how != "false", i.map_or(Strength::Medium, |i| Strength::ALL[i]))
 }
 
 fn settings_path() -> Option<std::path::PathBuf> {
@@ -2881,10 +2860,11 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 call(hwnd);
                 Some(())
             }
-            WM_HOTKEY => {
+            WM_HOTKEY if wp.0 as i32 == SHORTCUT => {
                 shortcut(hwnd);
                 Some(())
             }
+            WM_HOTKEY => with(|a| a.far_key(wp.0 as i32)),
             TRAY => {
                 tray::used(hwnd, wp, lp);
                 Some(())
@@ -2913,6 +2893,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 FULLSCREEN => {
                     a.check_fullscreen();
                     a.tray.retry(hwnd);
+                    a.look_beside();
                 }
                 WATCH => a.watch(),
                 PEEK => a.peek(),
@@ -2921,6 +2902,8 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 TELL => a.told(),
                 GLASS => a.look_behind(glass::Why::Watch),
                 SUGGEST => a.suggest(),
+                SLEEP => a.count_down(),
+                SHADE => a.shade(),
                 FRAME if a.busy() => a.step(),
                 FRAME => {}
                 _ => a.rest(),
@@ -2993,7 +2976,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }),
             WM_EXITSIZEMOVE => with(|a| a.moved()),
             WM_RBUTTONUP => with(|a| a.right_click(x, y)),
-            WM_NCRBUTTONUP => with(|a| a.show_options(a.page != Page::Options)),
+            WM_NCRBUTTONUP => with(|a| a.show_options(!a.on_options())),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => with(|a| {
                 a.touch();
                 // Enter searches again now, rather than play the chosen line.
@@ -3144,6 +3127,7 @@ pub fn run() -> Result<()> {
             look: Look::new(None, 1, 1),
             accent: 0,
             glass: None,
+            strength: saved_glass(&saved).1,
             shine: None,
             glass_wait: 0,
             edge: saved_edge(&saved),
@@ -3155,8 +3139,10 @@ pub fn run() -> Result<()> {
             notch_fonts: Fonts::new(dpi as f32 / 96.0 * size),
             tray: Tray::new(),
             media: None,
-            shortcut: false,
-            wants_shortcut: setting(&saved, "shortcut").unwrap_or(true),
+            wants_keys: setting(&saved, "shortcut").unwrap_or(true),
+            nap: 0,
+            nap_end: None,
+            fade: 1.0,
             pinned: setting(&saved, "pinned").unwrap_or(false),
             open: false,
             glide: None,
@@ -3177,6 +3163,11 @@ pub fn run() -> Result<()> {
             hovering: false,
             fresh: false,
             telling: false,
+            saying: false,
+            glass_notch: setting(&saved, "glassnotch").unwrap_or(false),
+            shades: glass::DARK,
+            shades_to: glass::DARK,
+            looking: false,
             dancing: false,
             levels: Arc::default(),
             awake: true,
@@ -3243,15 +3234,15 @@ pub fn run() -> Result<()> {
         app.left = setting(&saved, "left").unwrap_or(left);
         app.set_look(Look::new(None, app.px(WIDTH), app.px(HEIGHT)));
         app.fit();
-        if setting(&saved, "glass").unwrap_or(true) {
+        if saved_glass(&saved).0 {
             app.set_glass(true);
         }
         app.resume(session::open());
         if app.song().is_none() && app.history.is_empty() && !app.library.is_empty() {
             app.visit(Page::Library);
         }
-        if app.wants_shortcut {
-            app.take_shortcut();
+        if app.wants_keys {
+            app.take_keys();
         }
         if let Some(t) = trouble {
             app.tell(t.into(), None);
@@ -3297,6 +3288,13 @@ pub fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_settings_still_say_if_its_glass() {
+        let read = ["", "glass=true\n", "glass=false\n", "glass=off\n", "x=1\nglass=clear\n", "glass=medium\n", "glass=frosted\n"].map(saved_glass);
+        let (on, off) = (|how| (true, how), (false, Strength::Medium));
+        assert_eq!(read, [on(Strength::Medium), on(Strength::Medium), off, off, on(Strength::Clear), on(Strength::Medium), on(Strength::Frosted)]);
+    }
 
     #[test]
     fn docks_where_it_is_dropped() {

@@ -126,11 +126,19 @@ impl App {
         }
     }
 
+    /// Opens the first page: what was played lately, even while a song plays.
+    pub(super) fn go_home(&mut self) {
+        self.visit(if self.song().is_none() { Page::Home } else { Page::Typing });
+        self.write("");
+        self.hints = None;
+        self.roll(0.0, true);
+    }
+
     /// The search box is empty.
     pub(super) fn show_lately(&mut self) {
         self.hints = None;
         if self.page == Page::Typing {
-            if self.history.is_empty() { self.back() } else { self.roll(0.0, true) }
+            self.roll(0.0, true);
         } else if !self.history.is_empty() && !self.lately() {
             self.open(Page::Typing);
         }

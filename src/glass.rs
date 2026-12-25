@@ -23,10 +23,30 @@ use crate::draw::{Canvas, Look, Rc, WHITE, luma, mix, pack, rgb, rounded, smooth
 const AROUND: f32 = 48.0;
 /// The copy gets this much smaller.
 const CELL: f32 = 4.0;
-/// How far it's blurred, in cells; three times.
-const BLUR: i32 = 3;
 /// White text has to stay readable, so it never gets brighter than this.
 const BRIGHTEST: f32 = 88.0;
+
+/// How much of what's behind it the glass lets through.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Strength {
+    /// Shapes can be seen.
+    Clear,
+    /// Only soft colours.
+    Medium,
+    /// Hardly more than a tint, and milky.
+    Frosted,
+}
+
+impl Strength {
+    pub const ALL: [Strength; 3] = [Strength::Clear, Strength::Medium, Strength::Frosted];
+    /// What they're called in the settings.
+    pub const NAMES: [&str; 3] = ["clear", "medium", "frosted"];
+
+    /// How far the copy is blurred, in cells; three times.
+    fn blur(self) -> i32 {
+        [1, 3, 6][self as usize]
+    }
+}
 
 /// Why the panel asks.
 #[derive(Clone, Copy, PartialEq)]
@@ -46,6 +66,7 @@ struct Ask {
     spot: Rc,
     screen: Rc,
     scale: f32,
+    how: Strength,
 }
 
 /// What the panel looks like in front of what's behind it. The accent isn't filled in.
@@ -91,9 +112,9 @@ impl Glass {
         Glass { asks, no: 0, done }
     }
 
-    pub fn ask(&mut self, why: Why, spot: Rc, screen: Rc, scale: f32) {
+    pub fn ask(&mut self, why: Why, spot: Rc, screen: Rc, scale: f32, how: Strength) {
         self.no += 1;
-        _ = self.asks.send(Ask { no: self.no, why, spot, screen, scale });
+        _ = self.asks.send(Ask { no: self.no, why, spot, screen, scale, how });
     }
 
     /// The newest answer, if nobody has taken it yet.
@@ -204,7 +225,7 @@ impl Watcher {
                 return faded;
             }
             if self.leave_out(true) && let Some(mut map) = copy(area, ask.spot, ask.scale) {
-                map.blur();
+                map.blur(ask.how.blur());
                 self.fading |= self.now.as_ref().is_some_and(|now| apart(&now.cells, &map.cells) > 2.0);
                 self.aim = Some(map);
             }
@@ -215,7 +236,7 @@ impl Watcher {
             return None;
         }
         let mut map = copy(area, ask.spot, ask.scale)?;
-        map.blur();
+        map.blur(ask.how.blur());
         let sheet = map.sheet(ask);
         (self.spot, self.ring, self.fading) = (ask.spot, None, false);
         (self.now, self.aim) = (Some(map.clone()), Some(map));
@@ -298,18 +319,18 @@ impl Map {
         self.cells[(row.clamp(0, self.rows - 1) * self.cols + col.clamp(0, self.cols - 1)) as usize]
     }
 
-    fn blur(&mut self) {
+    fn blur(&mut self, far: i32) {
         for _ in 0..3 {
             for (dx, dy) in [(1, 0), (0, 1)] {
                 let mut out = Vec::with_capacity(self.cells.len());
                 for row in 0..self.rows {
                     for col in 0..self.cols {
                         let mut sum = [0.0; 3];
-                        for d in -BLUR..=BLUR {
+                        for d in -far..=far {
                             let c = self.at(col + d * dx, row + d * dy);
                             (0..3).for_each(|i| sum[i] += c[i]);
                         }
-                        out.push(sum.map(|s| s / (2 * BLUR + 1) as f32));
+                        out.push(sum.map(|s| s / (2 * far + 1) as f32));
                     }
                 }
                 self.cells = out;
@@ -318,14 +339,14 @@ impl Map {
     }
 
     fn sheet(&self, ask: &Ask) -> Sheet {
-        let (look, bright) = self.look(ask.spot, ask.scale);
+        let (look, bright) = self.look(ask.spot, ask.scale, ask.how);
         Sheet { spot: ask.spot, at: Instant::now(), look, bright }
     }
 
     /// The panel's colours in front of this, and the brightest one behind its text.
-    fn look(&self, spot: Rc, scale: f32) -> (Look, u32) {
+    fn look(&self, spot: Rc, scale: f32, how: Strength) -> (Look, u32) {
         let (w, h) = (spot.w, spot.h);
-        let tinted: Vec<[f32; 3]> = self.cells.iter().map(|&c| tint(c)).collect();
+        let tinted: Vec<[f32; 3]> = self.cells.iter().map(|&c| tint(c, how)).collect();
         let at = |col: i32, row: i32| tinted[(row.clamp(0, self.rows - 1) * self.cols + col.clamp(0, self.cols - 1)) as usize];
         let place = |v: i32, from: i32| ((v - from) as f32 + 0.5) / self.cell as f32 - 0.5;
         let mut back = smooth(at, w, h, |x| place(x, self.x), |y| place(y, self.y));
@@ -366,14 +387,61 @@ impl Map {
 }
 
 /// A colour seen through the glass: a bit stronger, and never too bright for white text.
-fn tint(c: [f32; 3]) -> [f32; 3] {
+fn tint(c: [f32; 3], how: Strength) -> [f32; 3] {
     let grey = luma(c);
     let c = c.map(|v| (grey + (v - grey) * 1.35).clamp(0.0, 255.0));
     // As bright as the eye sees it: a pure green is brighter than its luma says.
     let seen = c.map(|v| (v / 255.0).powf(2.2));
     let bright = (255.0 * (0.2126 * seen[0] + 0.7152 * seen[1] + 0.0722 * seen[2]).powf(1.0 / 2.2)).max(1.0);
     let scale = BRIGHTEST * (1.0 - (-bright / BRIGHTEST).exp()) / bright;
-    std::array::from_fn(|i| [6.0, 6.0, 8.0][i] + c[i] * scale)
+    let c: [f32; 3] = std::array::from_fn(|i| [6.0, 6.0, 8.0][i] + c[i] * scale);
+    if how == Strength::Frosted { std::array::from_fn(|i| c[i] + ([48.0, 49.0, 56.0][i] - c[i]) * 0.4) } else { c }
+}
+
+// ---- the notch ----
+
+/// The colours of a glass notch, from its left (or top) end to the other.
+pub type Shades = [[f32; 3]; 6];
+
+/// Before anything is known.
+pub const DARK: Shades = [[10.0, 10.0, 13.0]; 6];
+
+/// Takes them from the screen beside the notch. The notch is always there, so what's behind it
+/// can't be seen without hiding it from screenshots; what's next to it looks much the same.
+/// `along` says that the colours follow each other from left to right.
+pub fn shades(area: Rc, along: bool, how: Strength) -> Option<Shades> {
+    let mut c = screen(area)?;
+    let pixels = c.pixels();
+    let long = if along { area.w } else { area.h };
+    let mut sums = [[0.0; 3]; 6];
+    let mut n = [0.0f32; 6];
+    for (i, p) in pixels.iter().enumerate() {
+        let i = i as i32;
+        let part = (if along { i % area.w } else { i / area.w } * 6 / long) as usize;
+        let c = rgb(*p);
+        (0..3).for_each(|k| sums[part][k] += c[k]);
+        n[part] += 1.0;
+    }
+    let flat: Shades = std::array::from_fn(|i| sums[i].map(|s| s / n[i].max(1.0)));
+    // Each with a bit of its neighbours, so that it stays calm.
+    Some(std::array::from_fn(|i| {
+        let (a, b) = (flat[i.saturating_sub(1)], flat[(i + 1).min(5)]);
+        tint(std::array::from_fn(|k| (a[k] + 2.0 * flat[i][k] + b[k]) / 4.0), how)
+    }))
+}
+
+/// Part of the way from one to the other. True when it's there.
+pub fn fade(now: &mut Shades, to: &Shades) -> bool {
+    let there = !differ(now, to, 1.5);
+    for (c, to) in now.iter_mut().zip(to) {
+        *c = if there { *to } else { std::array::from_fn(|i| c[i] + (to[i] - c[i]) * 0.3) };
+    }
+    there
+}
+
+/// They're further apart than that.
+pub fn differ(a: &Shades, b: &Shades, far: f32) -> bool {
+    apart(a, b) > far
 }
 
 #[cfg(test)]
@@ -392,10 +460,10 @@ mod tests {
     #[test]
     fn text_stays_readable_on_any_glass() {
         let screens: [&dyn Fn(i32, i32) -> u32; 9] = [&|_, _| 0xffffff, &|_, _| 0, &|_, _| 0xffff00, &|_, _| 0x00ff00, &|_, _| 0xff0000, &|_, _| 0x0000ff, &|_, _| 0x00ffff, &|x, _| if x < 160 { 0xffffff } else { 0 }, &|_, y| if y < 300 { 0x101010 } else { 0xffe0a0 }];
-        for (i, screen) in screens.iter().enumerate() {
+        for (i, (screen, how)) in screens.iter().flat_map(|s| Strength::ALL.map(|h| (s, h))).enumerate() {
             let mut m = map(screen);
-            m.blur();
-            let (look, bright) = m.look(SPOT, 1.0);
+            m.blur(how.blur());
+            let (look, bright) = m.look(SPOT, 1.0, how);
             assert_eq!(look.back.len(), 300 * 430);
             // (Not the rim: there's no text on it.)
             for b in (0..40).flat_map(|x| (0..60).map(move |y| (12 + x * 7, 12 + y * 7))).map(|(x, y)| look.back[y * 300 + x]) {
@@ -414,8 +482,8 @@ mod tests {
     fn shows_what_is_behind_it() {
         // Blue at the left of the panel's middle, orange at the right.
         let mut m = map(|x, _| if x < 160 { 0x2040c0 } else { 0xd08030 });
-        m.blur();
-        let back = m.look(SPOT, 1.0).0.back;
+        m.blur(3);
+        let back = m.look(SPOT, 1.0, Strength::Medium).0.back;
         let (left, right) = (rgb(back[200 * 300 + 40]), rgb(back[200 * 300 + 260]));
         assert!(left[2] > left[0] + 40.0 && right[0] > right[2] + 40.0, "{left:?} {right:?}");
     }
@@ -428,5 +496,19 @@ mod tests {
         let itself = ring(&|x, y| if SPOT.grown(1).has(x, y) { 0xffffff } else { 0x203040 });
         assert_eq!(apart(&calm, &itself), 0.0);
         assert!(apart(&calm, &ring(&|_, y| if y < 90 { 0x808080 } else { 0x203040 })) > 9.0);
+    }
+
+    #[test]
+    fn the_notch_stays_readable_and_calms_down() {
+        for how in Strength::ALL {
+            for c in [[255.0; 3], [255.0, 255.0, 0.0], [0.0, 255.0, 0.0], [0.0; 3], [255.0, 0.0, 200.0]] {
+                let c = pack(tint(c, how));
+                assert!(contrast(c, WHITE) > 5.5 && contrast(c, over(0xff8a5c, c)) > 3.0, "{c:06x} {how:?}");
+            }
+        }
+        let (mut now, to) = (DARK, [[90.0, 60.0, 30.0]; 6]);
+        let steps = (1..100).find(|_| fade(&mut now, &to)).unwrap();
+        assert!(now == to && (5..25).contains(&steps), "{steps}");
+        assert!(!differ(&now, &to, 0.0));
     }
 }

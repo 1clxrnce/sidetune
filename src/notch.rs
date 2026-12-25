@@ -9,6 +9,7 @@ use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 
 use crate::draw::{Canvas, Edge, Picture, Rc, WHITE, mix, pack, rgb};
+use crate::glass::Shades;
 use crate::meter::BANDS;
 
 const BLACK: u32 = 0x0a0a0d;
@@ -258,6 +259,8 @@ pub struct Scene<'a> {
     pub edge: Edge,
     pub scale: f32,
     pub accent: u32,
+    /// Its colours, if it's glass. Otherwise it's black.
+    pub shades: Option<Shades>,
     /// How much of the song has played, if there is one.
     pub done: Option<f32>,
     /// The same cover in several sizes, the smallest first.
@@ -374,6 +377,11 @@ impl Notch {
         moved
     }
 
+    /// The bars are down, without music.
+    pub fn still(&mut self) {
+        self.tall = [0.0; BANDS];
+    }
+
     /// The time since the bars last moved. After a break they don't know the song any more.
     fn since(&mut self) -> f32 {
         let now = Instant::now();
@@ -421,7 +429,7 @@ impl Notch {
         let see = |part: usize| smooth(35.0, 100.0, pose.see[part]);
         let mut pen = Pen { wide: canvas.w, from: (self.space.x, self.space.y), area, pixels: canvas.pixels() };
         let panel = self.panel.as_ref().map(|p| (p, smooth(6.0, 72.0, pose.see[PANEL])));
-        pen.body(pose, scene.edge, scale, panel);
+        pen.body(pose, scene.edge, scale, scene.shades.as_ref(), panel);
 
         let line = see(LINE);
         if line > 0.0 {
@@ -429,7 +437,7 @@ impl Notch {
             // On whole pixels, so that it isn't a blur.
             let snap = |v: f32, w: f32| if w.abs() < 0.5 { (v - thick / 2.0).round() + thick / 2.0 } else { v };
             let (x0, x1, y0, y1) = (snap(x0, x1 - x0), snap(x1, x1 - x0), snap(y0, y1 - y0), snap(y1, y1 - y0));
-            pen.stroke([x0, y0, x1, y1], thick, WHITE, line * pose.rest / 100.0);
+            pen.stroke([x0, y0, x1, y1], thick, WHITE, line * (pose.rest / 100.0 + if scene.shades.is_some() { 0.12 } else { 0.0 }));
             if let Some(done) = scene.done {
                 pen.stroke([x0, y0, x0 + (x1 - x0) * done, y0 + (y1 - y0) * done], thick, scene.accent, line);
             }
@@ -551,7 +559,7 @@ impl Pen<'_> {
     }
 
     /// The notch itself, with the panel in it (`seen` that much) and its shadow.
-    fn body(&mut self, pose: &Pose, edge: Edge, scale: f32, panel: Option<(&Shot, f32)>) {
+    fn body(&mut self, pose: &Pose, edge: Edge, scale: f32, shades: Option<&Shades>, panel: Option<(&Shot, f32)>) {
         let shape = Shape::new(pose, edge);
         let seen = panel.map_or(0.0, |p| p.1);
         let (reach, drop, shade) = panel.and_then(|p| p.0.shadow).map_or((1.0, 0.0, 0.0), |s| (SHADOW * s, DROP * s, SHADE * seen));
@@ -562,12 +570,23 @@ impl Pen<'_> {
             Edge::Left => (y, x),
             Edge::Right => (y, -x),
         };
+        // Glass has its colours along the edge, one for each pixel.
+        let (first, long) = (shape.middle - shape.half - shape.ear, 2.0 * shape.half);
+        let glass: Vec<u32> = shades.map_or(vec![], |s| {
+            let color = |i: usize| {
+                let at = ((i as f32 + 0.5 - shape.ear) / long * s.len() as f32 - 0.5).clamp(0.0, s.len() as f32 - 1.0);
+                let (a, b, t) = (s[at as usize], s[(at as usize + 1).min(s.len() - 1)], at.fract());
+                pack(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t))
+            };
+            (0..(long + 2.0 * shape.ear).ceil() as usize + 1).map(color).collect()
+        });
+        let base = |x: f32, y: f32| if glass.is_empty() { BLACK } else { glass[((turn(x, y).0 - first).max(0.0) as usize).min(glass.len() - 1)] };
         let fill = |x: f32, y: f32| match panel {
             Some((shot, seen)) if seen > 0.0 => {
                 let (px, py) = ((x.floor() as i32 - shot.at.0).clamp(0, shot.w - 1), (y.floor() as i32 - shot.at.1 + rise).clamp(0, shot.h - 1));
-                blend(BLACK, shot.pixels[(py * shot.w + px) as usize], (seen * 256.0) as u32)
+                blend(if seen < 1.0 { base(x, y) } else { BLACK }, shot.pixels[(py * shot.w + px) as usize], (seen * 256.0) as u32)
             }
-            _ => BLACK,
+            _ => base(x, y),
         };
         let (a, (x0, y0)) = (self.area, self.from);
         self.each([x0 + a.x, y0 + a.y, x0 + a.x + a.w, y0 + a.y + a.h].map(|v| v as f32), |p, x, y| {
@@ -591,7 +610,7 @@ impl Pen<'_> {
             // A rim of light keeps it visible on dark windows. It fades towards the edge of the
             // screen, and becomes the panel's border.
             let rim = solid - (-0.5 - out).clamp(0.0, 1.0);
-            let light = 0.17 * (away / shape.far).clamp(0.0, 1.0) * (1.0 - seen);
+            let light = if shades.is_some() { 0.36 } else { 0.17 } * (away / shape.far).clamp(0.0, 1.0) * (1.0 - seen);
             let mut c = mix(fill(x, y), WHITE, rim * light);
             if let Some((shot, seen)) = panel {
                 c = mix(c, shot.rim, rim * seen);
@@ -797,7 +816,8 @@ mod tests {
     fn its_picture_is_what_windows_wants() {
         let cover = Picture { size: 40, pixels: vec![0xfff0e0; 1600] };
         for (edge, scale) in [(Edge::Left, 1.0), (Edge::Top, 1.25), (Edge::Right, 1.5)] {
-            let scene = Scene { edge, scale, accent: 0xffd040, done: Some(0.4), covers: vec![&cover] };
+            let shades = (edge != Edge::Top).then_some([[90.0, 40.0, 60.0]; 6]);
+            let scene = Scene { edge, scale, accent: 0xffd040, shades, done: Some(0.4), covers: vec![&cover] };
             let mut n = Notch::new(HWND::default());
             let picture = |n: &mut Notch| {
                 n.space = n.at.space(edge, n.shadow());

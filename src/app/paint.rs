@@ -3,7 +3,7 @@
 use super::*;
 
 /// On top of the accent, or of white.
-const INK: u32 = 0x17171d;
+pub(super) const INK: u32 = 0x17171d;
 const SHUFFLE: &str = "\u{e8b1}";
 
 impl App {
@@ -27,7 +27,7 @@ impl App {
             Page::Home | Page::Typing | Page::Library | Page::Choose => self.paint_rows(c),
             Page::Songs(place) => self.paint_songs(c, place),
             Page::Name => self.paint_name(c),
-            Page::Options => self.paint_options(c),
+            Page::Options(_) => self.paint_options(c),
         }
         if self.mini() {
             self.paint_mini(c);
@@ -83,8 +83,9 @@ impl App {
         c.text(if naming { "\u{e70f}" } else { "\u{e721}" }, Rc { x: field.x + self.px(4), w: self.px(32), ..field }, f.icon, hint, Align::Center);
         self.icon(c, Hit::Clear, "\u{e711}", f.icon_small, hint);
         let library = matches!(self.page, Page::Library | Page::Songs(Place::Liked | Place::Recent | Place::Playlist(_)));
+        self.icon(c, Hit::Home, "\u{e80f}", f.icon, if self.lately() { self.look.accent } else { dim });
         self.icon(c, Hit::Library, "\u{e8f1}", f.icon, if library { self.look.accent } else { dim });
-        self.icon(c, Hit::More, "\u{e712}", f.icon, if self.page == Page::Options { self.look.accent } else { dim });
+        self.icon(c, Hit::More, "\u{e712}", f.icon, if self.on_options() { self.look.accent } else { dim });
         if let Some((title, more)) = self.title() {
             self.icon(c, Hit::Back, "\u{e72b}", f.icon_small, dim);
             let lines = if more.is_empty() { [54, 0] } else { [47, 65] };
@@ -602,7 +603,7 @@ impl App {
     }
 
     /// Three buttons to choose from: what each says, and if it's the one.
-    fn paint_three(&self, c: &mut Canvas, buttons: [(Hit, &str, bool); 3]) {
+    pub(super) fn paint_three(&self, c: &mut Canvas, buttons: [(Hit, &str, bool); 3]) {
         let [first, _, last] = buttons.map(|b| self.place(b.0));
         let round = first.h as f32 / 2.0;
         c.round(Rc { w: last.x + last.w - first.x, ..first }, round, WHITE, 0.1);
@@ -614,38 +615,6 @@ impl App {
                 c.round(r, round, WHITE, 0.12);
             }
             c.text(label, r, self.fonts.small, if on { INK } else { TEXT }, Align::Center);
-        }
-    }
-
-    fn paint_options(&self, c: &mut Canvas) {
-        self.paint_three(c, [(Edge::Left, "Left"), (Edge::Top, "Top"), (Edge::Right, "Right")].map(|(e, s)| (Hit::Dock(e), s, self.edge == e)));
-        self.paint_three(c, [(0, "S"), (1, "M"), (2, "L")].map(|(i, s)| (Hit::Size(i), s, self.size == notch::SIZES[i])));
-        self.paint_three(c, [(Style::Full, "Full"), (Style::Little, "Little"), (Style::Off, "Off")].map(|(l, s)| (Hit::Style(l), s, self.style == l)));
-        let rows = [
-            ("\u{e718}", "Keep open", Some(self.pinned)),
-            ("\u{e770}", "Start with Windows", Some(self.autostart)),
-            ("\u{e765}", "Search with Ctrl+Alt+M", Some(self.shortcut)),
-            ("\u{e721}", "Suggest while I type", Some(self.suggests)),
-            ("\u{eb42}", "Glass", Some(self.glass.is_some())),
-            ("\u{e7c2}", "Position", None),
-            ("\u{e7f4}", "Notch", None),
-            ("\u{e740}", "Notch size", None),
-            ("\u{e7e8}", "Quit SideTune", None),
-        ];
-        for (i, (icon, label, on)) in rows.into_iter().enumerate() {
-            let r = self.option(i);
-            if self.hover == Hit::Choice(i) {
-                c.round(r, self.px(10) as f32, WHITE, 0.1);
-            }
-            c.text(icon, Rc { x: r.x + self.px(8), w: self.px(32), ..r }, self.fonts.icon, self.look.dim, Align::Center);
-            c.text(label, Rc { x: r.x + self.px(48), w: r.w - self.px(108), ..r }, self.fonts.text, TEXT, Align::Left);
-            if let Some(on) = on {
-                let (w, h, gap) = (self.px(38), self.px(20), self.px(3));
-                let t = Rc { x: r.x + r.w - self.px(12) - w, y: r.y + (r.h - h) / 2, w, h };
-                c.round(t, h as f32 / 2.0, if on { self.look.accent } else { WHITE }, if on { 1.0 } else { 0.2 });
-                let d = h - 2 * gap;
-                c.round(Rc { x: if on { t.x + w - gap - d } else { t.x + gap }, y: t.y + gap, w: d, h: d }, d as f32, if on { INK } else { WHITE }, 1.0);
-            }
         }
     }
 }
