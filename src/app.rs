@@ -10,6 +10,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -30,6 +31,7 @@ use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, GUID, PCWSTR, w};
 
+use crate::discord::{self, Discord};
 use crate::glass::{self, Glass, Shades, Strength};
 use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, Stamp, WHITE, colorref, wide};
 use crate::library::{self, Library, Playlist};
@@ -39,12 +41,15 @@ use crate::notch::{self, Notch};
 use crate::queue::{self, Entry, Queue, Repeat, Why};
 use crate::history::History;
 use crate::session::{self, Session};
-use crate::stream::Buf;
+use crate::stream::{self, Buf};
+use crate::voice::Voice;
 use crate::yt::{self, Card, Song};
 
 mod artist;
 mod edge;
+mod files;
 mod options;
+mod sound;
 mod paint;
 mod tray;
 mod typed;
@@ -106,6 +111,9 @@ const GLASS: usize = 10;
 const SUGGEST: usize = 11;
 const SLEEP: usize = 12;
 const SHADE: usize = 13;
+const CROSS: usize = 14;
+const LEFT: usize = 15;
+const SLIM: usize = 16;
 
 /// Numbers for the keys that work in every app. The first opens the search.
 const SHORTCUT: i32 = 1;
@@ -173,6 +181,9 @@ enum Event {
     Key(media::Key),
     /// The library couldn't be written.
     Unsaved,
+    /// The user has chosen a file for a backup, or not: whether it's written, or what's in it.
+    Kept(Option<bool>),
+    Brought(Option<Option<Library>>),
 }
 
 /// A song's album art, and the link it came from.
@@ -229,6 +240,9 @@ enum Hit {
     /// How much there is of the notch, and how large it is.
     Style(Style),
     Size(usize),
+    /// How long songs overlap.
+    Smooth(usize),
+    Quit,
     /// A line of the menu, and everything outside the menu.
     Item(usize),
     Shade,
@@ -421,13 +435,15 @@ struct Covers {
 
 impl Covers {
     const KEEP: usize = 150;
+    /// In lightweight mode, about two pages.
+    const LESS: usize = 24;
 
     fn get(&self, url: &str) -> Option<&Picture> {
         self.have.get(url)?.0.as_ref()
     }
 
     /// These are on screen now. What's missing of them is next, and the oldest others go.
-    fn want(&mut self, urls: Vec<String>) {
+    fn want(&mut self, urls: Vec<String>, light: bool) {
         self.now += 1;
         self.todo.clear();
         for url in urls {
@@ -437,10 +453,11 @@ impl Covers {
                 None => {}
             }
         }
-        if self.have.len() > Self::KEEP {
+        let keep = if light { Self::LESS } else { Self::KEEP };
+        if self.have.len() > keep {
             let mut seen: Vec<u64> = self.have.values().map(|c| c.1).collect();
             seen.sort_unstable();
-            let oldest = seen[seen.len() - Self::KEEP];
+            let oldest = seen[seen.len() - keep];
             self.have.retain(|_, c| c.1 >= oldest);
         }
     }
@@ -506,6 +523,10 @@ struct App {
     /// If the panel is glass, and what kind.
     glass: Option<Glass>,
     strength: Strength,
+    /// The user wants glass. (In lightweight mode there's none all the same.)
+    wants_glass: bool,
+    /// Lightweight mode: less memory and less work.
+    light: bool,
     /// The brightest colour of the glass on the panel. None while the cover is behind it.
     shine: Option<u32>,
     /// How long until the glass looks again.
@@ -531,6 +552,22 @@ struct App {
     nap_end: Option<Instant>,
     /// How much of the volume is left while the music fades away.
     fade: f32,
+
+    /// Quiet songs are raised.
+    even: Arc<AtomicBool>,
+    /// For how many seconds one song goes over into the next.
+    smooth: u32,
+    /// Makes the song playing fade away, in this many ms.
+    leave: Arc<AtomicU32>,
+    /// The song before, while it does.
+    leaving: Option<(Player, Arc<Buf>)>,
+    /// How long the next one takes to fade in.
+    come: Duration,
+    discord: Option<Discord>,
+    /// What SideTune is called there, if it has been made.
+    discord_app: String,
+    /// The user is choosing a file.
+    asking: bool,
 
     /// Stays open without the mouse on it.
     pinned: bool,
@@ -852,7 +889,15 @@ impl App {
             Page::Songs(place) => Some((self.name_of(place), count(self.kept(place).len()))),
             Page::Options(None) => Some(("Options".into(), String::new())),
             Page::Options(Some(Group::Sleep)) => Some(("Sleep timer".into(), self.nap_end.map_or(String::new(), |_| format!("Music stops in {}", self.nap_left())))),
-            Page::Options(Some(g)) => Some((format!("{g:?}"), String::new())),
+            Page::Options(Some(Group::More)) => Some(("More options".into(), String::new())),
+            Page::Options(Some(g)) => {
+                let off = self.light && match g {
+                    Group::Look => self.wants_glass,
+                    Group::Notch => self.glass_notch,
+                    _ => false,
+                };
+                Some((format!("{g:?}"), if off { "No glass in lightweight mode".into() } else { String::new() }))
+            }
             Page::Choose => Some(("Add to playlist".into(), self.choosing.as_ref().map_or(String::new(), |s| s.title.clone()))),
             _ => None,
         }
@@ -955,7 +1000,7 @@ impl App {
         let faces = if rows.contains(&Line::Faces) { self.history.faces(MANY_FACES) } else { vec![] };
         let faces = faces.iter().filter(|f| !f.thumb.is_empty()).map(|f| face_key(&f.thumb));
         let urls = title.into_iter().chain(rows.iter().filter_map(|l| self.cover_of(*l))).filter(|u| !u.is_empty()).map(str::to_owned).chain(faces).collect();
-        self.covers.want(urls);
+        self.covers.want(urls, self.light);
         let hwnd = self.hwnd.0 as isize;
         while let Some(url) = self.covers.take() {
             let size = self.cover_size(&url);
@@ -1040,6 +1085,8 @@ impl App {
             Hit::Dock(edge) => self.one_of_three(Opt::Edge, edge as i32),
             Hit::Style(style) => self.one_of_three(Opt::Style, style as i32),
             Hit::Size(i) => self.one_of_three(Opt::Size, i as i32),
+            Hit::Smooth(i) => self.one_of_three(Opt::Smooth, i as i32),
+            Hit::Quit if self.page == Page::Options(None) => self.rc(WIDTH - 12 - 62, 58, 62, 28),
             _ => Rc::default(),
         }
     }
@@ -1049,8 +1096,8 @@ impl App {
         if let Some(m) = &self.menu {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
-        let controls = [Toast, Clear, Field, Home, Library, More, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
-        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)) {
+        let controls = [Toast, Clear, Field, Home, Library, More, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Quit, Mini];
+        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain([0, 1, 2].map(Smooth)).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
         if !self.list_area().has(x, y) {
@@ -1400,8 +1447,11 @@ impl App {
 
     // ---- glass ----
 
-    /// Turns the glass on or off. On may also mean that it's another kind now.
-    fn set_glass(&mut self, on: bool) {
+    /// Puts the glass on or takes it off, as the user wants. On may also mean that it's another
+    /// kind now.
+    fn wear(&mut self) {
+        stream::LIGHT.store(self.light, Relaxed);
+        let on = self.wants_glass && !self.light;
         if !on {
             self.glass = None;
         } else if self.glass.is_none() {
@@ -1560,6 +1610,7 @@ impl App {
             b.cancel();
         }
         self.player = None;
+        self.part();
     }
 
     /// Plays a song of this page. In a playlist the rest of it follows, and otherwise
@@ -1824,6 +1875,7 @@ impl App {
         if let (Some(m), Some(song)) = (&mut self.media, self.queue.now()) {
             m.tell(song, playing);
         }
+        self.tell_discord();
     }
 
     /// Starts the queue's current song from its beginning.
@@ -1924,7 +1976,9 @@ impl App {
         }
         let no = self.play_no;
         player.set_volume(self.loudness());
-        player.append(Meter::new(source, self.levels.clone()));
+        self.leave = Arc::default();
+        let voice = Voice::new(source, self.buf.as_ref().map_or(0.0, |b| b.loud_db), self.even.clone(), self.leave.clone(), std::mem::take(&mut self.come));
+        player.append(Meter::new(voice, self.levels.clone()));
         player.append(EmptyCallback::new(Box::new(move || post(hwnd, Event::Ended(no)))));
         self.player = Some(player);
         unsafe { SetTimer(Some(self.hwnd), TICK, 500, None) };
@@ -1986,6 +2040,7 @@ impl App {
         if self.song().is_some() {
             let to = Duration::from_secs_f32(secs.clamp(0.0, (self.length() - 1.0).max(0.0)));
             self.player = None;
+            self.part();
             self.pos = to;
             self.base = to;
             self.load(to);
@@ -1998,6 +2053,7 @@ impl App {
         }
         self.paused = !self.paused;
         self.trouble.clear();
+        self.part();
         match &self.player {
             Some(p) if self.paused => {
                 p.pause();
@@ -2028,6 +2084,7 @@ impl App {
             return;
         }
         self.player = None;
+        self.part();
         self.base = self.pos;
         if !self.paused {
             self.load(self.pos);
@@ -2059,8 +2116,11 @@ impl App {
                 self.tell_name();
             }
         }
-        // Fetch the next song early, so it starts without a gap and Next is quick.
-        if (self.pos.as_secs() >= 10 || self.length() - self.pos.as_secs_f32() < 20.0)
+        self.near_end();
+        self.tell_discord();
+        // Fetch the next song early, so it starts without a gap and Next is quick. Lightweight
+        // mode has only one song in memory for most of the time.
+        if (self.pos.as_secs() >= 10 && !self.light || self.length() - self.pos.as_secs_f32() < 25.0)
             && let Some(next) = self.queue.next().first().filter(|n| n.song.id != self.asked_ahead)
         {
             let (hwnd, id) = (self.hwnd.0 as isize, next.song.id.clone());
@@ -2108,10 +2168,14 @@ impl App {
     }
 
     fn apply_volume(&self) {
-        if let Some(p) = &self.player {
+        self.pass_volume();
+        self.redraw();
+    }
+
+    fn pass_volume(&self) {
+        for p in self.player.iter().chain(self.leaving.as_ref().map(|l| &l.0)) {
             p.set_volume(self.loudness());
         }
-        self.redraw();
     }
 
     // ---- events ----
@@ -2195,6 +2259,8 @@ impl App {
             Event::Key(media::Key::Next) => self.go(1, false),
             Event::Key(media::Key::Previous) => self.go(-1, false),
             Event::Key(key) if self.paused == (key == media::Key::Play) => self.toggle(),
+            Event::Kept(done) => self.kept_file(done),
+            Event::Brought(what) => self.brought(what),
             Event::Unsaved if self.library.locked() => self.tell(library::LOCKED.into(), None),
             Event::Unsaved => self.tell("Couldn't save your library\nIt tries again with your next change".into(), None),
             _ => {}
@@ -2330,6 +2396,12 @@ impl App {
             Hit::Dock(edge) => self.dock(edge),
             Hit::Style(style) => self.set_style(style),
             Hit::Size(i) => self.resize(notch::SIZES[i]),
+            Hit::Smooth(i) => {
+                self.smooth = sound::SMOOTH[i];
+                self.save();
+                self.redraw();
+            }
+            Hit::Quit => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
             Hit::Bar | Hit::Volume => {
                 self.drag = Some(hit);
                 unsafe { SetCapture(self.hwnd) };
@@ -2684,9 +2756,11 @@ impl App {
             Edge::Right => "right",
         };
         let style = Style::NAMES[self.style as usize];
-        let glass = if self.glass.is_some() { Strength::NAMES[self.strength as usize] } else { "off" };
+        let glass = if self.wants_glass { Strength::NAMES[self.strength as usize] } else { "off" };
         if let Some(p) = settings_path() {
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ndiscord={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, self.discord.is_some());
+            // (Only there while a number is tried that isn't in the app.)
+            let s = if self.discord_app == discord::APP { s } else { format!("{s}discordapp={}\n", self.discord_app) };
             _ = std::fs::write(p, s);
         }
     }
@@ -2904,6 +2978,9 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 SUGGEST => a.suggest(),
                 SLEEP => a.count_down(),
                 SHADE => a.shade(),
+                CROSS => a.cross(),
+                LEFT => a.part(),
+                SLIM => a.slim(),
                 FRAME if a.busy() => a.step(),
                 FRAME => {}
                 _ => a.rest(),
@@ -3128,6 +3205,8 @@ pub fn run() -> Result<()> {
             accent: 0,
             glass: None,
             strength: saved_glass(&saved).1,
+            wants_glass: saved_glass(&saved).0,
+            light: setting(&saved, "light").unwrap_or(false),
             shine: None,
             glass_wait: 0,
             edge: saved_edge(&saved),
@@ -3143,6 +3222,14 @@ pub fn run() -> Result<()> {
             nap: 0,
             nap_end: None,
             fade: 1.0,
+            even: Arc::new(setting(&saved, "even").unwrap_or(true).into()),
+            smooth: setting(&saved, "smooth").filter(|s| sound::SMOOTH.contains(s)).unwrap_or(0),
+            leave: Arc::default(),
+            leaving: None,
+            come: Duration::ZERO,
+            discord: None,
+            discord_app: setting(&saved, "discordapp").unwrap_or(discord::APP.into()),
+            asking: false,
             pinned: setting(&saved, "pinned").unwrap_or(false),
             open: false,
             glide: None,
@@ -3234,8 +3321,9 @@ pub fn run() -> Result<()> {
         app.left = setting(&saved, "left").unwrap_or(left);
         app.set_look(Look::new(None, app.px(WIDTH), app.px(HEIGHT)));
         app.fit();
-        if saved_glass(&saved).0 {
-            app.set_glass(true);
+        app.wear();
+        if setting(&saved, "discord") == Some(true) {
+            app.set_discord(true);
         }
         app.resume(session::open());
         if app.song().is_none() && app.history.is_empty() && !app.library.is_empty() {
@@ -3326,25 +3414,25 @@ mod tests {
         let dot = || Some(Picture { size: 1, pixels: vec![0] });
         let urls = |from: usize, n: usize| (from..from + n).map(|i| format!("u{i}")).collect::<Vec<_>>();
         let mut c = Covers::default();
-        c.want(urls(0, 5));
+        c.want(urls(0, 5), false);
         let busy: Vec<_> = std::iter::from_fn(|| c.take()).collect();
         assert_eq!(busy, urls(0, 3));
         // Scrolled on: what's out of sight isn't fetched any more, and nothing twice.
-        c.want(urls(2, 4));
+        c.want(urls(2, 4), false);
         assert!(c.take().is_none());
         c.arrived("u0".into(), dot());
         assert_eq!(c.take().unwrap(), "u3");
         // One that failed isn't asked for again until the next page.
         c.arrived("u1".into(), None);
-        c.want(urls(1, 1));
+        c.want(urls(1, 1), false);
         assert!(c.take().is_none() && c.get("u1").is_none());
         c.retry();
-        c.want(urls(1, 1));
+        c.want(urls(1, 1), false);
         assert_eq!(c.take().unwrap(), "u1");
         // Only so many stay, and those on screen always do.
         let mut c = Covers::default();
         for page in 0..60 {
-            c.want(urls(0, 1).into_iter().chain(urls(page * 8, 8)).collect());
+            c.want(urls(0, 1).into_iter().chain(urls(page * 8, 8)).collect(), false);
             while let Some(u) = c.take() {
                 c.arrived(u, dot());
             }

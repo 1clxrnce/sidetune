@@ -5,6 +5,7 @@
 //! for the whole song.
 
 use std::io::{self, Read, Seek, SeekFrom};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,8 +19,18 @@ use crate::yt;
 const AHEAD: usize = 43;
 /// Pieces already played that are kept, for skipping back.
 const BEHIND: usize = 43;
+/// The same in lightweight mode: a bit less than a minute and a few seconds.
+const LESS: (usize, usize) = (8, 1);
 /// How long to keep trying for a piece a decoder is waiting for.
 const PATIENCE: Duration = Duration::from_secs(12);
+
+/// Keeps less of each song in memory.
+pub static LIGHT: AtomicBool = AtomicBool::new(false);
+
+/// How many pieces to have ahead and behind.
+fn reach() -> (usize, usize) {
+    if LIGHT.load(Relaxed) { LESS } else { (AHEAD, BEHIND) }
+}
 
 pub struct Buf {
     state: Mutex<State>,
@@ -28,7 +39,8 @@ pub struct Buf {
     starts: Vec<f64>,
     /// How long the song is.
     pub secs: f64,
-    loud_db: f32,
+    /// How much louder than usual it is, in decibels.
+    pub loud_db: f32,
 }
 
 struct State {
@@ -44,7 +56,7 @@ struct State {
 
 impl State {
     fn next(&self) -> Option<usize> {
-        (self.want..self.pieces.len().min(self.want + AHEAD)).find(|&i| self.pieces[i].is_none())
+        (self.want..self.pieces.len().min(self.want + reach().0)).find(|&i| self.pieces[i].is_none())
     }
 }
 
@@ -80,7 +92,7 @@ impl Buf {
                     fails = 0;
                     let mut s = self.state.lock().unwrap();
                     s.pieces[i] = Some(without_id3(&bytes).into());
-                    let old = s.want.saturating_sub(BEHIND);
+                    let old = s.want.saturating_sub(reach().1);
                     s.pieces[..old].fill(None);
                     self.changed.notify_all();
                 }
@@ -141,7 +153,7 @@ impl Buf {
         }
     }
 
-    /// A decoder starting at `at`, with the song's loudness evened out.
+    /// A decoder starting at `at`.
     pub fn source(self: &Arc<Buf>, at: Duration) -> Result<Box<dyn Source + Send>> {
         let first = self.starts.iter().rposition(|&s| s <= at.as_secs_f64()).unwrap_or(0);
         let skip = at.saturating_sub(Duration::from_secs_f64(self.starts[first]));
@@ -154,7 +166,6 @@ impl Buf {
         let Some(piece) = self.piece(first, id)? else { bail!("skipped") };
         let reader = Reader { buf: self.clone(), id, i: first, piece, at: 0, read: 0 };
         let dec = Decoder::builder().with_data(reader).with_mime_type("audio/aac").with_hint("aac").with_seekable(false).build()?;
-        let dec = dec.amplify(10f32.powf(-self.loud_db.max(0.0) / 20.0));
         Ok(if skip.is_zero() { Box::new(dec) } else { Box::new(dec.skip_duration(skip)) })
     }
 }

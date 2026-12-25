@@ -382,6 +382,11 @@ impl Notch {
         self.tall = [0.0; BANDS];
     }
 
+    /// The bars stand still, as if in the middle of a song. For lightweight mode.
+    pub fn pose_bars(&mut self) {
+        self.tall = [0.62, 0.4, 0.78, 0.5, 0.3];
+    }
+
     /// The time since the bars last moved. After a break they don't know the song any more.
     fn since(&mut self) -> f32 {
         let now = Instant::now();

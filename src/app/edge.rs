@@ -129,6 +129,9 @@ impl App {
         } else {
             self.menu = None;
             self.gone = Some(Instant::now());
+            if self.light {
+                unsafe { SetTimer(Some(self.hwnd), SLIM, 1500, None) };
+            }
         }
         let to = self.pose();
         self.notch.jump(to);
@@ -201,7 +204,7 @@ impl App {
         let art = self.art.as_deref().filter(|a| self.pos < Duration::from_millis(1500) || self.song().is_some_and(|s| s.thumb == a.url));
         let covers = art.map_or_else(|| vec![&self.blank], |a| vec![&a.notch[0], &a.notch[1], &a.small, &a.notch[2], &a.big]);
         let accent = if self.paused { draw::mix(0x5b5c66, self.look.accent, 0.55) } else { self.look.accent };
-        let shades = self.glass_notch.then_some(self.shades);
+        let shades = (self.glass_notch && !self.light).then_some(self.shades);
         let accent = shades.iter().flatten().fold(accent, |a, s| draw::over(a, draw::pack(*s)));
         self.notch.draw(middle, &Scene { edge: self.edge, scale, accent, shades, done, covers }, bars);
     }
@@ -209,7 +212,11 @@ impl App {
     /// The sound bars only move while someone can see them.
     fn keep_time(&mut self) {
         self.tell_windows();
-        let on = self.tab_on && self.awake && self.style == Style::Full && self.song().is_some() && !self.paused;
+        let on = self.tab_on && self.awake && self.style == Style::Full && self.song().is_some() && !self.paused && !self.light;
+        self.levels.want(on);
+        if self.light {
+            self.notch.pose_bars();
+        }
         if std::mem::replace(&mut self.dancing, on) != on {
             unsafe {
                 if on {
@@ -323,7 +330,7 @@ impl App {
 
     /// Asks for the colours next to the notch, while it's at rest.
     pub(super) fn look_beside(&mut self) {
-        if !self.glass_notch || self.looking || !self.tab_on || !self.awake || self.open || self.notch.moving() || self.notch.panel.is_some() {
+        if !self.glass_notch || self.light || self.looking || !self.tab_on || !self.awake || self.open || self.notch.moving() || self.notch.panel.is_some() {
             return;
         }
         self.looking = true;
@@ -356,7 +363,7 @@ impl App {
             unsafe { _ = KillTimer(Some(self.hwnd), SHADE) };
         }
         // (While it moves, it's drawn anyway.)
-        if self.glass_notch && self.tab_on && !self.notch.moving() {
+        if self.glass_notch && !self.light && self.tab_on && !self.notch.moving() {
             self.draw_notch(false);
         }
     }

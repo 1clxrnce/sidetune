@@ -1,7 +1,7 @@
 //! Listens to the song on its way to the speakers, so that the notch can move with it.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 
 use rodio::{ChannelCount, SampleRate, Source};
@@ -15,13 +15,18 @@ const BLOCK: u32 = 256;
 /// How much of a sound is left one block later, once it has stopped.
 const FADE: f32 = 0.94;
 
-/// How loud each pitch is right now.
+/// How loud each pitch is right now, and whether anybody wants to know.
 #[derive(Default)]
-pub struct Levels([AtomicU32; BANDS]);
+pub struct Levels([AtomicU32; BANDS], AtomicBool);
 
 impl Levels {
     pub fn now(&self) -> [f32; BANDS] {
         std::array::from_fn(|i| f32::from_bits(self.0[i].load(Relaxed)))
+    }
+
+    /// Measuring takes a bit of work, so it only happens while the bars can be seen.
+    pub fn want(&self, on: bool) {
+        self.1.store(on, Relaxed);
     }
 
     fn set(&self, i: usize, loud: f32) {
@@ -79,11 +84,13 @@ pub struct Meter<S> {
     heard: u16,
     /// Moments in this block.
     count: u32,
+    /// Somebody is looking. Asked once in each block.
+    on: bool,
 }
 
 impl<S: Source> Meter<S> {
     pub fn new(song: S, levels: Arc<Levels>) -> Meter<S> {
-        let mut m = Meter { song, levels, bands: Default::default(), channels: 1, rate: 0, sum: 0.0, heard: 0, count: 0 };
+        let mut m = Meter { song, levels, bands: Default::default(), channels: 1, rate: 0, sum: 0.0, heard: 0, count: 0, on: true };
         m.tune();
         m
     }
@@ -104,13 +111,18 @@ impl<S: Source> Meter<S> {
         }
         let x = self.sum / f32::from(self.heard);
         (self.sum, self.heard) = (0.0, 0);
-        self.bands.iter_mut().for_each(|b| b.hear(x));
+        if self.on {
+            self.bands.iter_mut().for_each(|b| b.hear(x));
+        }
         self.count += 1;
         if self.count == BLOCK {
             self.count = 0;
-            for (i, b) in self.bands.iter_mut().enumerate() {
-                self.levels.set(i, b.measure());
+            if self.on {
+                for (i, b) in self.bands.iter_mut().enumerate() {
+                    self.levels.set(i, b.measure());
+                }
             }
+            self.on = self.levels.1.load(Relaxed);
             self.tune();
         }
     }
@@ -162,6 +174,7 @@ mod tests {
         let rate = 44100;
         let samples: Vec<f32> = (0..rate).flat_map(|i| [sound(i as f32 / rate as f32); 2]).collect();
         let levels = Arc::new(Levels::default());
+        levels.want(true);
         let mut m = Meter::new(SamplesBuffer::new(NonZero::new(2).unwrap(), NonZero::new(rate).unwrap(), samples.clone()), levels.clone());
         let same = samples.iter().all(|&s| m.next() == Some(s));
         let loud = levels.now();

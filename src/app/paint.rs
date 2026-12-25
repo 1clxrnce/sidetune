@@ -96,7 +96,7 @@ impl App {
                 x += 46;
             }
             // Up to the first button.
-            let end = [Hit::About, Hit::Save, Hit::PlayAll, Hit::MixAll].map(|h| self.place(h)).into_iter().filter(|r| r.w > 0).map(|r| r.x).min().unwrap_or(self.px(WIDTH - 14));
+            let end = [Hit::About, Hit::Save, Hit::PlayAll, Hit::MixAll, Hit::Quit].map(|h| self.place(h)).into_iter().filter(|r| r.w > 0).map(|r| r.x).min().unwrap_or(self.px(WIDTH - 14));
             let line = |y| Rc { w: end - self.px(x + 4), ..self.rc(x, y, 0, 36) };
             c.text(&title, line(lines[0]), f.bold, TEXT, Align::Left);
             c.text(&more, line(lines[1]), f.small, dim, Align::Left);
@@ -108,6 +108,11 @@ impl App {
                 c.play(play, self.px(12) as f32, INK);
             }
             self.icon(c, Hit::About, "\u{e712}", f.icon, dim);
+            let quit = self.place(Hit::Quit);
+            if quit.w > 0 {
+                c.round(quit, quit.h as f32 / 2.0, WHITE, if self.hover == Hit::Quit { 0.2 } else { 0.1 });
+                c.text("Quit", quit, f.small, TEXT, Align::Center);
+            }
             if self.savable() {
                 let (icon, color) = if self.has_saved() { ("\u{e73e}", self.look.accent) } else { ("\u{e710}", dim) };
                 self.icon(c, Hit::Save, icon, f.icon, color);

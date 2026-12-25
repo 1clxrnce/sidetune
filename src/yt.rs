@@ -370,6 +370,22 @@ fn some_hints(typed: &str, v: &Value) -> Hints {
     h
 }
 
+/// Whether this could be a song's id.
+pub fn is_id(id: &str) -> bool {
+    id.len() == 11 && letters(&id)
+}
+
+/// Only letters and numbers, and what else ids have.
+fn letters(id: &&str) -> bool {
+    id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Whether this is the address of a cover, at one of the places where YouTube Music has them.
+pub fn is_cover(url: &str) -> bool {
+    let host = url.strip_prefix("https://").and_then(|u| u.split(['/', '?', '#', '\\']).next()).unwrap_or_default();
+    [".googleusercontent.com", ".ytimg.com", ".ggpht.com"].iter().any(|end| host.ends_with(end)) && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+}
+
 /// What a link in this text leads to. None if there's no link in it.
 pub fn link(text: &str) -> Option<Link> {
     // (Apps like to put words in front of the links they share.)
@@ -386,14 +402,13 @@ fn one_link(word: &str) -> Option<Link> {
     if !["music.youtube.com", "youtube.com", "youtu.be"].contains(&host) {
         return (bare.is_some() || lower.starts_with("www.")).then_some(Link::Other);
     }
-    let good = |id: &&str| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    let song = |id: Option<&str>| id.filter(good).filter(|id| id.len() == 11).map(|id| Link::Song(id.into()));
+    let song = |id: Option<&str>| id.filter(|id| is_id(id)).map(|id| Link::Song(id.into()));
     let rest = rest.split('#').next().unwrap_or_default();
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let value = |name: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|p| p.0 == name).map(|p| p.1);
-    let list = |id: Option<&str>| id.map(|id| id.strip_prefix("VL").unwrap_or(id)).filter(good).filter(|id| id.len() > 1).map(|id| Link::Playlist(id.into()));
+    let list = |id: Option<&str>| id.map(|id| id.strip_prefix("VL").unwrap_or(id)).filter(letters).filter(|id| id.len() > 1).map(|id| Link::Playlist(id.into()));
     let mut parts = path.split('/').filter(|p| !p.is_empty());
-    let (first, second) = (parts.next().unwrap_or_default(), parts.next().filter(good));
+    let (first, second) = (parts.next().unwrap_or_default(), parts.next().filter(letters));
     let found = match (host, first) {
         ("youtu.be", id) => song(Some(id)),
         (_, "watch") => song(value("v")).or_else(|| list(value("list"))),

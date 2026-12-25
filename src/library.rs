@@ -1,6 +1,7 @@
 //! The songs the user likes, and their playlists. There's no account: all of it is in one
 //! file on this PC, `%APPDATA%\SideTune\library.json`.
 
+use std::collections::HashSet;
 use std::io::{Error, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,7 +10,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::yt::Song;
+use crate::yt::{self, Song};
 
 const LONGEST_NAME: usize = 60;
 
@@ -80,6 +81,26 @@ pub fn write(file: &Path, text: &[u8]) -> std::io::Result<()> {
     f.sync_all()?;
     drop(f);
     std::fs::rename(new, file)
+}
+
+/// Reads a file made by `Library::backup`. None if there's nothing of that kind in it.
+pub fn from_backup(text: &[u8]) -> Option<Library> {
+    let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
+    let mut l: Library = serde_json::from_slice(text).ok()?;
+    for songs in std::iter::once(&mut l.liked).chain(l.playlists.iter_mut().map(|p| &mut p.songs)) {
+        songs.retain(|s| yt::is_id(&s.id));
+        // The file may come from anyone, so it can't make the app open just any address.
+        songs.iter_mut().filter(|s| !yt::is_cover(&s.thumb)).for_each(|s| s.thumb.clear());
+    }
+    (!l.is_empty()).then_some(l)
+}
+
+/// Adds the songs that aren't there yet, and says how many.
+fn add_missing(to: &mut Vec<Song>, songs: Vec<Song>) -> usize {
+    let mut have: HashSet<String> = to.iter().map(|s| s.id.clone()).collect();
+    let was = to.len();
+    to.extend(songs.into_iter().filter(|s| have.insert(s.id.clone())));
+    to.len() - was
 }
 
 /// A smaller file beside the library. Nothing much is lost if it's deleted.
@@ -188,6 +209,26 @@ impl Library {
         }
     }
 
+    /// All of it, for a file the user keeps somewhere.
+    pub fn backup(&self) -> Vec<u8> {
+        serde_json::to_vec(self).unwrap_or_default()
+    }
+
+    /// Adds what's in a backup, and says how many songs and playlists are new. Nothing that's
+    /// here is taken away or moved.
+    pub fn merge(&mut self, other: Library) -> (usize, usize) {
+        let (mut songs, mut lists) = (add_missing(&mut self.liked, other.liked), 0);
+        for p in other.playlists {
+            let same = self.playlists.iter().find(|o| o.name.to_lowercase() == p.name.to_lowercase()).map(|o| o.no);
+            let no = same.unwrap_or_else(|| {
+                lists += 1;
+                self.create(&p.name)
+            });
+            songs += self.playlist_mut(no).map_or(0, |o| add_missing(&mut o.songs, p.songs));
+        }
+        (songs, lists)
+    }
+
     /// Nothing can be saved, because the file couldn't be opened.
     pub fn locked(&self) -> bool {
         self.file.is_none()
@@ -276,6 +317,35 @@ mod tests {
 
     fn song(id: &str) -> Song {
         Song { id: id.into(), title: format!("Tíťle {id} \"★\""), artist: "Someone & Co".into(), secs: 200, thumb: format!("https://x/{id}=w60"), ..Song::default() }
+    }
+
+    #[test]
+    fn a_backup_only_adds() {
+        let s = |n: u32| Song { id: format!("song-{n:06}"), thumb: "https://lh3.googleusercontent.com/a=w60".into(), ..song("x") };
+        let mut old = Library::default();
+        (1..=3).for_each(|n| _ = old.like(&s(n)));
+        let (a, b) = (old.create("Road"), old.create("Sleep"));
+        assert!(old.add(a, s(1)) && old.add(a, s(4)) && old.add(b, s(5)));
+        let file = old.backup();
+
+        // On another PC, with some of it there already.
+        let mut new = Library::default();
+        new.like(&s(9));
+        new.like(&s(2));
+        let road = new.create("road");
+        assert!(new.add(road, s(7)) && new.add(road, s(4)));
+        assert_eq!(new.merge(from_backup(&file).unwrap()), (4, 1));
+        assert_eq!(new.liked, [2, 9, 3, 1].map(s));
+        assert_eq!(new.playlist(road).unwrap().songs, [7, 4, 1].map(s));
+        assert_eq!((new.playlists.len(), new.playlists[1].name.as_str(), &new.playlists[1].songs), (2, "Sleep", &vec![s(5)]));
+        assert_eq!(new.merge(from_backup(&file).unwrap()), (0, 0));
+
+        for bad in ["", "hello", "[]", "{}", r#"{"liked":[]}"#, r#"{"liked":[{"id":"../x"}]}"#, r#"{"liked":7}"#] {
+            assert!(from_backup(bad.as_bytes()).is_none(), "{bad}");
+        }
+        // A cover from somewhere else is left out, and the song stays.
+        let odd = from_backup(br#"{"liked":[{"id":"song-000001","title":"T","thumb":"https://evil.example/a.googleusercontent.com"}]}"#).unwrap();
+        assert_eq!((odd.liked[0].title.as_str(), odd.liked[0].thumb.as_str()), ("T", ""));
     }
 
     /// A folder of its own for each test.

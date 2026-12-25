@@ -49,9 +49,13 @@ The options are a short list, and each line opens a small page:
 
 - **Sleep timer**: the music stops after 15 or 30 minutes, an hour, or at the end of the
   song. It fades away over the last 20 seconds.
+- **Sound**: even volume, which raises quiet songs so that you don't have to, and crossfade,
+  which starts the next song while this one fades out, over 3 or 6 seconds.
 - **Look**: clear, medium or frosted glass, or the colours of the album cover.
 - **Notch**: its place, how much of it there is, its size, and whether it's glass too.
-- **General**: keep the player open, start with Windows, suggestions, and the keyboard shortcuts.
+- **General**: keep the player open, start with Windows, suggestions, and lightweight mode.
+  Under "More options": save your playlists and liked songs to a file, add them from one, and
+  the keyboard shortcuts.
 
 After a shortcut, the notch shows for a moment what it did.
 
@@ -72,6 +76,14 @@ drag it from there to the taskbar.
 At the top, the notch lies over the title bars of other windows. If it's in the way there,
 drag the player along the edge, and the notch goes with it. Or click ⋯, then Notch, and choose
 size S, Little, or Off. Without a notch, the icon beside the clock and Ctrl+Alt+M open the player.
+
+## Lightweight mode
+
+While it plays, SideTune takes about 60 MB of memory and 0.15% of the processor. With lightweight
+mode (⋯, then General) that's about 12 MB and half the work, once the player is tucked away. In
+return there's no glass, the bars on the notch stand still, and less of each song is loaded ahead.
+
+On the disk it's an app of 3 MB and a few small files. Songs are never saved.
 
 ## Suggestions, links and what you played
 
@@ -102,8 +114,9 @@ playing by itself: press play to go on. That's kept in `%APPDATA%\SideTune\last.
 ## Liked songs and playlists
 
 They're kept on your PC, in `%APPDATA%\SideTune\library.json`, so there's no account to
-make. They stay when you replace the app with a newer one. They don't sync: to have them on
-another PC, copy that file to the same place there. If you delete it, they're gone.
+make. They stay when you replace the app with a newer one. They don't sync. To have them on
+another PC, click ⋯, then General, then "More options", and save them to a file. Over there,
+add them from it. That only adds what's missing, and never takes anything away.
 
 `library.bak`, in the same folder, is a copy from the last time the app started. It's used
 if the file is ever damaged.
@@ -127,13 +140,16 @@ seeking against the real service.
 - `src/yt.rs` asks YouTube Music's web API for suggestions, songs, artists, albums, playlists,
   similar songs and a song's audio link. It also reads links.
 - `src/stream.rs` downloads the song into memory while it plays. Music is never saved to disk.
+- `src/voice.rs` makes songs about equally loud, and fades them in and out.
 - `src/queue.rs` decides what plays next.
 - `src/library.rs` keeps the liked songs and playlists, `src/history.rs` what you played last,
   and `src/session.rs` where you left off.
-- `src/media.rs` tells Windows what plays, and gets the media keys from it.
+- `src/media.rs` tells Windows what plays, and gets the media keys from it. `src/discord.rs` can
+  tell Discord too, once the app has a number there. Until then, that option is hidden.
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
   what it looks like, `src/app/typed.rs` has the suggestions and links, `src/app/artist.rs` the
-  search and the pages of artists, albums and shared playlists,
+  search and the pages of artists, albums and shared playlists, `src/app/sound.rs` the change from
+  one song to the next, `src/app/files.rs` the file with your playlists,
   `src/app/options.rs` the options, the sleep timer and the shortcuts,
   `src/app/edge.rs` tells the notch what to show, and `src/app/tray.rs` is
   the icon beside the clock.
