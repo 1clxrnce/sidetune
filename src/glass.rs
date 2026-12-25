@@ -469,7 +469,7 @@ mod tests {
             for b in (0..40).flat_map(|x| (0..60).map(move |y| (12 + x * 7, 12 + y * 7))).map(|(x, y)| look.back[y * 300 + x]) {
                 assert!(contrast(b, WHITE) > 5.5, "white on {b:06x}, screen {i}");
                 assert!(contrast(b, look.dim) > 4.0, "dim {:06x} on {b:06x}, screen {i}", look.dim);
-                for accent in [0xff8a5c, 0xf1f1f5, 0x9cb8ff] {
+                for accent in [0xff8a5c, 0xf7e7c9, 0xf1f1f5, 0x9cb8ff] {
                     assert!(contrast(b, over(accent, bright)) > 3.0, "accent {accent:06x} on {b:06x}, screen {i}");
                 }
             }

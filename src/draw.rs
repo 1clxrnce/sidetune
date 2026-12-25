@@ -21,7 +21,7 @@ pub fn hint(field: u32) -> u32 {
 pub const WARN: u32 = 0xffbcb4;
 
 /// The accent while no cover is there to take one from.
-const EMBER: u32 = 0xff8a5c;
+const CREAM: u32 = 0xf7e7c9;
 
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -321,9 +321,9 @@ impl Look {
                         std::array::from_fn(|k| BASE[k] * 0.7 + c[k] * scale)
                     }
                     None => {
-                        let glow = |cx: f32, cy: f32, size: f32| (-((x - cx).powi(2) + ((y - cy) * 1.4).powi(2)) / size).exp();
-                        let (a, b) = (glow(0.05, 0.0, 0.35), glow(1.0, 0.75, 0.22));
-                        std::array::from_fn(|k| BASE[k] + a * [52.0, 30.0, 84.0][k] + b * [70.0, 26.0, 24.0][k])
+                        // The logo's own charcoal, lighter where the cat sits.
+                        let light = 0.62 + 0.46 * (-((x - 0.45).powi(2) * 0.7 + (y - 0.1).powi(2) * 1.6) / 0.5).exp();
+                        [49.0, 46.0, 53.0].map(|v| v * light)
                     }
                 };
             }
@@ -333,7 +333,7 @@ impl Look {
         let back = smooth(|i, j| cells[j.clamp(0, DOWN as i32 - 1) as usize][i.clamp(0, ACROSS as i32 - 1) as usize], w, h, |x| at(x, w, ACROSS), |y| at(y, h, DOWN));
 
         let behind = |y: f32| back[((h as f32 * y) as i32 * w + w / 2) as usize];
-        Look { accent: cover.map_or(EMBER, accent), field: mix(behind(0.07), WHITE, 0.1), card: mix(mix(behind(0.5), 0x15151b, 0.3), WHITE, 0.12), dim: mix(behind(0.5), WHITE, 0.74), edge: mix(behind(0.5), WHITE, 0.2), back }
+        Look { accent: cover.map_or(CREAM, accent), field: mix(behind(0.07), WHITE, 0.1), card: mix(mix(behind(0.5), 0x15151b, 0.3), WHITE, 0.12), dim: mix(behind(0.5), WHITE, 0.74), edge: mix(behind(0.5), WHITE, 0.2), back }
     }
 }
 

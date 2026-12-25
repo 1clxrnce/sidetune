@@ -4,7 +4,7 @@
 
 <a href="https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune.exe"><img src="assets/readme/download.png" alt="Download for Windows" width="340"></a>
 
-[![Newest version](https://img.shields.io/github/v/release/1clxrnce/sidetune?label=version&labelColor=1b1628&color=5b4a8a)](https://github.com/1clxrnce/sidetune/releases/latest) ![Windows 11](https://img.shields.io/badge/Windows-11-5b4a8a?labelColor=1b1628) ![Made with Rust](https://img.shields.io/badge/made_with-Rust-5b4a8a?labelColor=1b1628)
+[![Newest version](https://img.shields.io/github/v/release/1clxrnce/sidetune?label=version&labelColor=312e35&color=f7e7c9)](https://github.com/1clxrnce/sidetune/releases/latest) ![Windows 11](https://img.shields.io/badge/Windows-11-f7e7c9?labelColor=312e35) ![Made with Rust](https://img.shields.io/badge/made_with-Rust-f7e7c9?labelColor=312e35)
 
 </div>
 
@@ -13,13 +13,14 @@ In between, SideTune is only a small notch at the left, the top or the right of 
 at it and it grows into the player, move away and it shrinks again. The music goes on.
 
 <div align="center">
-<img src="assets/readme/demo.webp" alt="The notch grows into the player when the mouse points at it, and shrinks again when the mouse leaves" width="760">
+<img src="assets/readme/demo.webp" alt="The player opens from the notch on the right, is dragged to the top, to the left, and down along the edge, and shrinks to a notch in each place" width="760">
 </div>
 
 ## What it does
 
 | | |
 | --- | --- |
+| **Goes where you want** | Drag the player to the left, the top or the right, anywhere along the edge, on any screen |
 | **Finds anything** | Songs, artists, albums and playlists from YouTube Music, with suggestions while you type |
 | **Looks like glass** | It takes on the colours of whatever is behind it, or those of the album cover |
 | **Sounds even** | Quiet songs are raised to match the others, and songs can fade into each other |
