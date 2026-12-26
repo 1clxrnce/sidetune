@@ -1,2 +1,2 @@
    Compiling sidetune v0.12.0 (/Users/runner/work/sidetune/sidetune)
-    Finished `release` profile [optimized] target(s) in 1m 55s
+    Finished `release` profile [optimized] target(s) in 2m 30s
