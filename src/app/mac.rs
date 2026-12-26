@@ -187,12 +187,13 @@ pub(super) fn paint_now(app: &App) {
     app.paint_on(&mut c, false);
     let glass = app.glass.is_some() && app.look.back.len() == (w * h) as usize;
     if glass {
-        // While a song is on, most of the colour comes from its cover.
+        // While a song is on, most of the colour comes from its cover. (With more than this, small
+        // text is hard to read in front of a white window.)
         let song = app.song().is_some() && app.art.is_some();
-        let much = if song { [0.62, 0.46, 0.3] } else { [0.9, 0.78, 0.55] }[app.strength as usize];
+        let much = if song { [0.42, 0.32, 0.22] } else { [0.62, 0.5, 0.36] }[app.strength as usize];
         // (The cover itself is no glass, not even where it's dark.)
         let cover = app.on_song().then(|| (app.art_place(), draw::rounded(app.art_place(), app.px(14) as f32)));
-        let solid = |i: i32| cover.as_ref().is_some_and(|(r, out)| r.has(i % w, i / w) && out(i % w, i / w) < 0.0);
+        let solid = |i: i32| cover.as_ref().is_some_and(|(r, out)| r.has(i % w, i / w) && out(i % w - r.x, i / w - r.y) < 0.0);
         draw::see_through(c.pixels(), |i| (!solid(i as i32)).then(|| app.look.back[i]), much, mac::DARK);
     }
     mac::glaze(glass);

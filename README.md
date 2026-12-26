@@ -1,39 +1,46 @@
 <div align="center">
 
-<img src="assets/readme/banner.webp" alt="SideTune: your music, tucked into the edge of your Windows screen" width="880">
+<img src="assets/readme/banner.webp" alt="SideTune: a notch at the edge of the screen grows into a music player that takes the colours of each album" width="880">
 
-<a href="https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune.exe"><img src="assets/readme/download.png" alt="Download for Windows" width="340"></a>
+<a href="https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune.exe"><img src="assets/readme/download-windows.png" alt="Download for Windows" width="340"></a>
+&nbsp;
+<a href="https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune-Mac.zip"><img src="assets/readme/download-mac.png" alt="Download for Mac" width="340"></a>
 
-[![Newest version](https://img.shields.io/github/v/release/1clxrnce/sidetune?label=version&labelColor=312e35&color=f7e7c9)](https://github.com/1clxrnce/sidetune/releases/latest) ![Windows 11](https://img.shields.io/badge/Windows-11-f7e7c9?labelColor=312e35) ![Made with Rust](https://img.shields.io/badge/made_with-Rust-f7e7c9?labelColor=312e35)
+[![Newest version](https://img.shields.io/github/v/release/1clxrnce/sidetune?label=version&labelColor=312e35&color=f7e7c9)](https://github.com/1clxrnce/sidetune/releases/latest) ![Windows 11](https://img.shields.io/badge/Windows-11-f7e7c9?labelColor=312e35) ![macOS 11 or newer](https://img.shields.io/badge/macOS-11%2B-f7e7c9?labelColor=312e35) ![Made with Rust](https://img.shields.io/badge/made_with-Rust-f7e7c9?labelColor=312e35)
+
+### Point at the notch. Search a song. Get back to what you were doing.
 
 </div>
 
-Search a song or an artist, or paste a link. Click a song, and similar ones keep playing after it.
-In between, SideTune is only a small notch at the left, the top or the right of the screen: point
-at it and it grows into the player, move away and it shrinks again. The music goes on.
+SideTune is a small music app that lives at the edge of your screen. Most of the time it's only a
+notch. Point at it and it grows into the player, move away and it shrinks again. The music goes on.
+
+## Put it on any side
 
 <div align="center">
-<img src="assets/readme/demo.webp" alt="The player opens from the notch on the right, is dragged to the top, to the left, and down along the edge, and shrinks to a notch in each place" width="760">
+<img src="assets/readme/sides.webp" alt="The notch on the right, at the top and on the left, growing into the player in each place" width="880">
 </div>
 
 ## What it does
 
 | | |
 | --- | --- |
-| **Goes where you want** | Drag the player to the left, the top or the right, anywhere along the edge, on any screen |
-| **Finds anything** | Songs, artists, albums and playlists from YouTube Music, with suggestions while you type |
-| **Looks like glass** | While a song plays, it takes on the colours of the album cover |
-| **Sounds even** | Quiet songs are raised to match the others, and songs can fade into each other |
-| **Keeps your music** | Liked songs, playlists and a queue, all on your PC. No account to make |
-| **Knows when to stop** | A sleep timer that fades the music out |
-| **Stays out of the way** | It hides itself, and Ctrl+Alt+M brings it back from any app |
-| **Weighs almost nothing** | An app of 3 MB. In lightweight mode it takes about 12 MB of memory while it plays |
+| 🔎 **Finds anything** | Songs, artists, albums and playlists from YouTube Music, with suggestions while you type |
+| 🎨 **Wears your music** | The player is made of glass, and takes the colours of the album cover |
+| 📌 **Goes where you want** | Drag it to the left, the top or the right, anywhere along the edge, on any screen |
+| ❤️ **Keeps your music** | Liked songs, playlists and a queue, all on your computer. No account to make |
+| 🎚️ **Sounds even** | Quiet songs are raised to match the others, and songs can fade into each other |
+| 🌙 **Knows when to stop** | A sleep timer that fades the music out |
+| ⌨️ **Comes when you call** | One shortcut brings it out from any app, and the media keys work too |
+| 🪶 **Weighs almost nothing** | A download of 3 MB, with no browser inside |
 
 <div align="center">
-<img src="assets/readme/pages.webp" alt="The home page, the queue, the library and the options" width="880">
+<img src="assets/readme/pages.webp" alt="The song playing, the search, the queue and the library" width="880">
 </div>
 
 ## Get it
+
+### Windows
 
 <img src="assets/readme/install.webp" alt="The install window, with a switch for a desktop shortcut" width="270" align="right">
 
@@ -54,6 +61,23 @@ keeps its settings beside it.
 
 <br clear="right">
 
+### Mac
+
+1. **[Download SideTune-Mac.zip](https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune-Mac.zip)**, open it, and drag SideTune into your Applications folder.
+2. Open SideTune. Your Mac stops it the first time, because the app isn't registered with Apple.
+   Click **Done**, not "Move to Trash".
+3. Open **System Settings**, then **Privacy & Security**, scroll down, and click **Open Anyway**
+   beside SideTune. That's only needed once for each version you download.
+4. Point at the notch at the edge of your screen, type a song, and press Enter.
+
+It works on Macs with Apple's chips and with Intel's, from macOS 11 on.
+
+**Newer version?** Quit SideTune, and drag the new one into Applications in its place. Your songs,
+playlists and options stay.
+
+**Don't want it any more?** Turn "Open at login" off if you use it, quit SideTune, and drag it from
+Applications to the Trash.
+
 ## Using it
 
 These few are enough to start:
@@ -62,11 +86,14 @@ These few are enough to start:
 | --- | --- |
 | Point at the notch | Bring the player out |
 | Move the mouse away, or press Esc | Send it back; music goes on |
-| Press Ctrl+Alt+M | Bring it out from any app, ready to type |
+| Press Ctrl+Alt+M (on a Mac ⌃⌥M) | Bring it out from any app, ready to type |
 | Right-click a song | Play it next, add it to the queue or a playlist, or like it |
 | Scroll over the player | Change the volume |
 | Drag an empty part of the player | Move it along the edge, or to another edge or screen |
 | Click ✕ in the corner | Hide the player while music goes on, or quit SideTune |
+
+It's the same on Windows and on a Mac. Where it says Ctrl+Alt below, press ⌃⌥ (Control and Option)
+on a Mac, and the icon beside the clock is the music note in the menu bar.
 
 <details>
 <summary><b>Everything you can click and press</b></summary>
@@ -116,7 +143,7 @@ The options are a short list, and each line opens a small page:
   which starts the next song while this one fades out, over 3 or 6 seconds.
 - **Look**: clear, medium or frosted glass, or no glass, with only the colours of the album cover.
 - **Notch**: its place, how much of it there is, its size, and whether it's glass too.
-- **General**: keep the player open, start with Windows, suggestions, and lightweight mode.
+- **General**: keep the player open, start with Windows (or open at login), suggestions, and lightweight mode.
   Under "More options": save your playlists and liked songs to a file, add them from one, and
   the keyboard shortcuts.
 
@@ -132,7 +159,11 @@ the colour comes from its album cover. To see what's behind it, it copies that
 part of the screen every now and then. The copy stays in memory and is never saved or sent.
 For the album cover alone, click ⋯, then Look.
 
-The notch can be glass as well. It takes the colours right next to it, about once a second.
+On a Mac nothing is copied: the Mac itself blurs what's behind the player, and doesn't tell the app
+what that is. So SideTune never asks to record your screen.
+
+The notch can be glass as well. On Windows it takes the colours right next to it, about once
+a second.
 
 Windows 11 keeps new icons behind the ^ beside the clock. To see SideTune's all the time,
 drag it from there to the taskbar.
@@ -147,7 +178,7 @@ size S, Little, or Off. Without a notch, the icon beside the clock and Ctrl+Alt+
 <summary><b>Lightweight mode</b></summary>
 <br>
 
-While it plays, SideTune takes about 60 MB of memory and 0.15% of the processor. With lightweight
+While it plays on Windows, SideTune takes about 60 MB of memory and 0.15% of the processor. With lightweight
 mode (⋯, then General) that's about 12 MB and half the work, once the player is tucked away. In
 return there's no glass, the bars on the notch stand still, and less of each song is loaded ahead.
 
@@ -203,6 +234,9 @@ if the file is ever damaged.
 
 The player's position, the notch, the options and the volume are in `SideTune.ini`, next to the app.
 
+On a Mac, all of these files are in `~/Library/Application Support/SideTune`, and the last one is
+called `settings.ini`.
+
 </details>
 
 ## For developers
@@ -221,11 +255,15 @@ install itself; choose "Just open it" to only try it.
 If the linker says it "cannot open file", the folder's path is too long: move the project
 somewhere short, such as `C:\dev\sidetune`.
 
+On a Mac, the same command makes the program, and `bash mac/bundle.sh target/release/sidetune` turns
+it into `SideTune.app`. Most of the code is the same for both. What only one of them has is in the
+files called `win.rs` and `mac.rs`, and in `media_mac.rs` and `tray_mac.rs`.
+
 `cargo test --release` checks the queue and the library, and searching, streaming and
 seeking against the real service.
 
 To publish a version, raise it in `Cargo.toml` and push a tag with the same number, such as
-`v0.10.2`. GitHub then builds the app and puts it on the Releases page.
+`v0.10.2`. GitHub then builds the app for Windows and for Macs, and puts both on the Releases page.
 
 </details>
 

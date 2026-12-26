@@ -25,6 +25,8 @@ func place(_ from: String, _ x: Double, _ y: Double) -> CGPoint {
 func mouse(_ kind: CGEventType, _ at: CGPoint, _ button: CGMouseButton = .left, count: Int64 = 1) {
     let e = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: at, mouseButton: button)!
     e.setIntegerValueField(.mouseEventClickState, value: count)
+    // (Or it's as if the last shortcut's keys were still held.)
+    e.flags = []
     e.post(tap: .cghidEventTap)
     usleep(30_000)
 }
@@ -111,6 +113,8 @@ case "key":
     for down in [true, false] {
         let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[1])!, keyDown: down)!
         e.flags = a.count > 2 ? (a[2] == "ca" ? [.maskControl, .maskAlternate] : .maskCommand) : []
+        // As the arrows of a real keyboard have it.
+        if (123...126).contains(Int(a[1])!) { e.flags.formUnion([.maskSecondaryFn, .maskNumericPad]) }
         e.post(tap: .cghidEventTap)
         usleep(20_000)
     }

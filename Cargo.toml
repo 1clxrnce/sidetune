@@ -1,8 +1,8 @@
 [package]
 name = "sidetune"
-version = "0.11.3"
+version = "0.12.0"
 edition = "2024"
-description = "A tiny music player for the edge of the screen"
+description = "A tiny music app for the edge of the screen"
 
 [dependencies]
 anyhow = "1"
