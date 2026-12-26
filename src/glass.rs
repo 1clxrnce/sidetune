@@ -12,8 +12,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::sys::HWND;
 use crate::draw::{Look, Rc, WHITE, Wash, field, luma, mix, pack, rgb, rounded, seen, smooth, stronger};
+use crate::sys::HWND;
 
 /// Pictures of the screen.
 #[cfg(target_os = "macos")]

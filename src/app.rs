@@ -17,17 +17,18 @@ use anyhow::Result;
 use rodio::cpal::ErrorKind;
 use rodio::source::EmptyCallback;
 use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player, Source};
-use crate::glass::{self, Glass, Shades, Strength};
+
 use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, Stamp, WHITE, Wash};
-use crate::sys::*;
+use crate::glass::{self, Glass, Shades, Strength};
+use crate::history::History;
 use crate::library::{self, Library, Playlist};
 use crate::media::{self, Media};
 use crate::meter::{Levels, Meter};
 use crate::notch::{self, Notch};
 use crate::queue::{self, Entry, Queue, Repeat, Why};
-use crate::history::History;
 use crate::session::{self, Session};
 use crate::stream::{self, Buf};
+use crate::sys::*;
 use crate::voice::Voice;
 use crate::yt::{self, Card, Song};
 
@@ -2488,7 +2489,7 @@ impl App {
             (Do::Delete, Topic::Playlist(no)) if menu.sure => self.delete(no),
             // It takes a second click.
             (Do::Hide, _) => self.put_away(),
-            (Do::Quit, _) => unsafe { _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
+            (Do::Quit, _) => side::quit(self.hwnd),
             (Do::Delete, about) => self.menu = Some(Menu { about, sure: true, ..menu }),
             _ => {}
         }
@@ -2657,6 +2658,24 @@ impl App {
         self.roll(self.scroll_to.clamp((bottom - self.list_area().h) as f32, top as f32), false);
     }
 
+    /// The text in the search box is another one now.
+    fn wrote(&mut self) {
+        self.touch();
+        // Enter searches again now, rather than play the chosen line.
+        self.selected = None;
+        self.typing();
+    }
+
+    /// The user takes hold of the panel, to put it elsewhere.
+    fn begin_move(&mut self) {
+        self.moving = true;
+        self.glide = None;
+        if self.notch.panel.is_some() {
+            self.arrive();
+        }
+        self.look_behind(glass::Why::Follow);
+    }
+
     /// After being dragged: glide to the edge it was dropped at.
     fn moved(&mut self) {
         self.moving = false;
@@ -2687,7 +2706,55 @@ impl App {
         }
     }
 
-    // ---- settings, in a small text file beside the app ----
+    /// A timer went off.
+    fn timer(&mut self, id: usize) {
+        match id {
+            TICK => self.tick(),
+            FULLSCREEN => {
+                self.check_fullscreen();
+                self.look_beside();
+            }
+            WATCH => self.watch(),
+            PEEK => self.peek(),
+            TOAST => self.hush(),
+            DANCE => self.dance(),
+            TELL => self.told(),
+            GLASS => self.look_behind(glass::Why::Watch),
+            SUGGEST => self.suggest(),
+            SLEEP => self.count_down(),
+            SHADE => self.shade(),
+            CROSS => self.cross(),
+            LEFT => self.part(),
+            SLIM => self.slim(),
+            FRAME if self.busy() => self.step(),
+            FRAME => {}
+            _ => self.rest(),
+        }
+    }
+
+    /// The screen's scaling is another one now. While the panel is being dragged, `at` is where
+    /// it has to be.
+    fn rescale(&mut self, dpi: i32, at: Option<(i32, i32)>) {
+        let old = std::mem::replace(&mut self.dpi, dpi);
+        self.fonts = Fonts::new(self.dpi as f32 / 96.0);
+        self.cat = OnceCell::new();
+        self.notch_fonts = Fonts::new(self.scale());
+        self.art = None;
+        self.set_look(Look::new(None, self.px(WIDTH), self.px(HEIGHT)));
+        self.fetch_art();
+        self.covers.have.clear();
+        self.menu = None;
+        if let Some(at) = at.filter(|_| self.moving) {
+            self.xy = at;
+        }
+        self.fit();
+        if self.open {
+            self.look_behind(glass::Why::Fresh);
+        }
+        self.roll(self.scroll_to * self.dpi as f32 / old as f32, true);
+    }
+
+    // ---- settings, in a small text file ----
 
     fn save(&mut self) {
         // (x and y only say which screen it's on.)

@@ -17,6 +17,7 @@ pub const WHITE: u32 = 0xffffff;
 /// On top of the accent, or of white.
 pub const INK: u32 = 0x17171d;
 /// For what closes or removes something.
+#[cfg(windows)]
 pub const RED: u32 = 0xd9393f;
 /// The colour of the hint and icons in a search box of colour `field`.
 pub fn hint(field: u32) -> u32 {
@@ -392,6 +393,7 @@ impl Canvas {
     }
 
     /// A line around a rounded rectangle, `thick` wide and inside it.
+    #[cfg(windows)]
     pub fn ring(&mut self, r: Rc, radius: f32, thick: f32, color: u32) {
         let far = rounded(r, radius);
         self.each(r, |p, x, y| {

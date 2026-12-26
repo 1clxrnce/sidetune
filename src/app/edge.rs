@@ -13,7 +13,7 @@ const SAME: Duration = Duration::from_secs(10);
 /// Between two movements of the sound bars. (Windows' timers come about every 16 ms.)
 const BEAT: u32 = 30;
 /// How round Windows makes the corners of a window.
-const CORNER: i32 = 8;
+pub(super) const CORNER: i32 = if cfg!(target_os = "macos") { 12 } else { 8 };
 
 impl App {
     /// How large everything about the notch is.
@@ -374,7 +374,7 @@ impl App {
     pub(super) fn set_style(&mut self, style: Style) {
         self.style = style;
         if style == Style::Off && self.open {
-            self.tell("Open it with the icon by the clock".into(), None);
+            self.tell(side::ICON_IS.into(), None);
         }
         // (No name on it, and no bars.)
         self.told();

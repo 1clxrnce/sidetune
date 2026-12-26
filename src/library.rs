@@ -48,7 +48,11 @@ pub struct Library {
 
 /// Where the library is kept.
 pub fn file() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("SideTune").join("library.json"))
+    #[cfg(windows)]
+    let all = PathBuf::from(std::env::var_os("APPDATA")?);
+    #[cfg(not(windows))]
+    let all = PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support");
+    Some(all.join("SideTune").join("library.json"))
 }
 
 fn read(file: &Path) -> std::io::Result<Library> {
@@ -440,6 +444,8 @@ mod tests {
         assert!(!save(&mut Library::open(None).0));
     }
 
+    /// (Only Windows keeps others out of a file that's open.)
+    #[cfg(windows)]
     #[test]
     fn waits_for_a_file_that_is_in_use() {
         use std::os::windows::fs::OpenOptionsExt;

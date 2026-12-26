@@ -9,3 +9,6 @@ pub use windows::Win32::{
     UI::Input::KeyboardAndMouse::*,
     UI::WindowsAndMessaging::*,
 };
+
+#[cfg(target_os = "macos")]
+pub use crate::mac::*;

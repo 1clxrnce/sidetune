@@ -57,7 +57,7 @@ const FADE: Duration = Duration::from_secs(20);
 /// repeats while it's held, and its name.
 const KEYS: [(i32, VIRTUAL_KEY, bool, &str); 4] = [(SHORTCUT, VK_M, false, "M"), (LIKE, VK_L, false, "L"), (LOUDER, VK_UP, true, "↑"), (QUIETER, VK_DOWN, true, "↓")];
 /// What they do.
-const KEYS_SAY: [(&str, &str); 3] = [("Ctrl+Alt+M", "Search"), ("Ctrl+Alt+L", "Like the song"), ("Ctrl+Alt+↑ ↓", "Volume")];
+const KEYS_SAY: [(&str, &str); 3] = [("M", "Search"), ("L", "Like the song"), ("↑ ↓", "Volume")];
 
 impl App {
     pub(super) fn on_options(&self) -> bool {
@@ -144,7 +144,7 @@ impl App {
                 if self.wants_keys
                     && let Some(taken) = self.take_keys()
                 {
-                    self.tell(format!("Another app uses Ctrl+Alt+{taken}"), None);
+                    self.tell(format!("Another app uses {}{taken}", side::KEYS_WITH), None);
                 }
             }
             Opt::Edge | Opt::Style | Opt::Size | Opt::Smooth => {}
@@ -353,7 +353,7 @@ impl App {
                 Opt::Size => ("\u{e740}", "Size"),
                 Opt::GlassNotch => ("\u{eb42}", "Glass"),
                 Opt::Pin => ("\u{e718}", "Keep open"),
-                Opt::Autostart => ("\u{e770}", "Start with Windows"),
+                Opt::Autostart => ("\u{e770}", side::AUTOSTART),
                 Opt::Suggest => ("\u{e721}", "Suggest while I type"),
                 Opt::Keys => ("\u{e765}", "Keyboard shortcuts"),
             };
@@ -394,7 +394,7 @@ impl App {
             for (i, (key, does)) in KEYS_SAY.into_iter().enumerate() {
                 let r = Rc { y: keys.y + keys.h + i as i32 * self.px(KEY_LINE), h: self.px(KEY_LINE), ..keys };
                 c.text(does, Rc { x: r.x + self.px(48), w: r.w / 2, ..r }, f.small, dim, Align::Left);
-                c.text(key, Rc { w: r.w - self.px(12), ..r }, f.small, dim, Align::Right);
+                c.text(&format!("{}{key}", side::KEYS_WITH), Rc { w: r.w - self.px(12), ..r }, f.small, dim, Align::Right);
             }
         }
     }

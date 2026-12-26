@@ -26,11 +26,17 @@ const KEY: u32 = WM_APP + 3;
 /// Sent by the icon beside the clock.
 pub(super) const TRAY: u32 = WM_APP + 4;
 
+// How Windows calls things.
+pub(super) const KEYS_WITH: &str = "Ctrl+Alt+";
+pub(super) const AUTOSTART: &str = "Start with Windows";
+pub(super) const ICON_IS: &str = "Open it with the icon by the clock";
+
 /// Windows' number for "the display went on or off".
 const DISPLAY: GUID = GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
 
 pub const CLASS: PCWSTR = w!("SideTunePanel");
 const TAB_CLASS: PCWSTR = w!("SideTuneTab");
+
 thread_local! {
     /// The search box's colour. On its own, because Windows asks for it at any time.
     static FIELD: Cell<(u32, HBRUSH)> = const { Cell::new((0, HBRUSH(std::ptr::null_mut()))) };
@@ -65,7 +71,7 @@ pub(super) fn settings_path() -> Option<std::path::PathBuf> {
 
 // ---- what the app asks of its windows ----
 
-/// Tells Windows about the colours it draws with it
+/// Tells Windows about the colours it draws with itself.
 pub(super) fn dress(hwnd: HWND, edit: HWND, look: &Look) {
     unsafe {
         if FIELD.get().0 != look.field || FIELD.get().1.is_invalid() {
@@ -148,6 +154,11 @@ pub(super) fn full_screen(monitor: HMONITOR) -> bool {
             && r.right >= info.rcMonitor.right
             && r.bottom >= info.rcMonitor.bottom
     }
+}
+
+/// Ends the app, once it's done with what it does now.
+pub(super) fn quit(hwnd: HWND) {
+    unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
 }
 
 /// Gives Windows back the memory that isn't needed right now.
@@ -349,28 +360,11 @@ pub(super) extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 SetBkColor(dc, colorref(color));
                 return LRESULT(brush.0 as isize);
             }
-            WM_TIMER => with(|a| match wp.0 {
-                TICK => a.tick(),
-                FULLSCREEN => {
-                    a.check_fullscreen();
+            WM_TIMER => with(|a| {
+                if wp.0 == FULLSCREEN {
                     a.tray.retry(hwnd);
-                    a.look_beside();
                 }
-                WATCH => a.watch(),
-                PEEK => a.peek(),
-                TOAST => a.hush(),
-                DANCE => a.dance(),
-                TELL => a.told(),
-                GLASS => a.look_behind(glass::Why::Watch),
-                SUGGEST => a.suggest(),
-                SLEEP => a.count_down(),
-                SHADE => a.shade(),
-                CROSS => a.cross(),
-                LEFT => a.part(),
-                SLIM => a.slim(),
-                FRAME if a.busy() => a.step(),
-                FRAME => {}
-                _ => a.rest(),
+                a.timer(wp.0);
             }),
             WM_LBUTTONDOWN => with(|a| a.mouse_down(x, y)),
             // The second half of a double-click.
@@ -425,14 +419,7 @@ pub(super) extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 }
                 None
             }
-            WM_ENTERSIZEMOVE => with(|a| {
-                a.moving = true;
-                a.glide = None;
-                if a.notch.panel.is_some() {
-                    a.arrive();
-                }
-                a.look_behind(glass::Why::Follow);
-            }),
+            WM_ENTERSIZEMOVE => with(|a| a.begin_move()),
             WM_MOVE => with(|a| {
                 if a.moving {
                     a.xy = (x, y);
@@ -441,35 +428,12 @@ pub(super) extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             WM_EXITSIZEMOVE => with(|a| a.moved()),
             WM_RBUTTONUP => with(|a| a.right_click(x, y)),
             WM_NCRBUTTONUP => with(|a| a.show_options(!a.on_options())),
-            WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => with(|a| {
-                a.touch();
-                // Enter searches again now, rather than play the chosen line.
-                a.selected = None;
-                a.typing();
-            }),
+            WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => with(|a| a.wrote()),
             WM_DPICHANGED => with(|a| {
-                let old = std::mem::replace(&mut a.dpi, (wp.0 & 0xffff) as i32);
-                a.fonts = Fonts::new(a.dpi as f32 / 96.0);
-                a.cat = OnceCell::new();
-                a.notch_fonts = Fonts::new(a.scale());
-                SendMessageW(a.edit, WM_SETFONT, Some(WPARAM(a.fonts.text.0 as usize)), Some(LPARAM(1)));
-                a.art = None;
-                a.set_look(Look::new(None, a.px(WIDTH), a.px(HEIGHT)));
-                a.fetch_art();
-                a.covers.have.clear();
-                a.menu = None;
                 // Dragged to a screen with another scaling: Windows says where it stays under
                 // the mouse.
-                if a.moving
-                    && let Some(r) = (lp.0 as *const RECT).as_ref()
-                {
-                    a.xy = (r.left, r.top);
-                }
-                a.fit();
-                if a.open {
-                    a.look_behind(glass::Why::Fresh);
-                }
-                a.roll(a.scroll_to * a.dpi as f32 / old as f32, true);
+                a.rescale((wp.0 & 0xffff) as i32, (lp.0 as *const RECT).as_ref().map(|r| (r.left, r.top)));
+                SendMessageW(a.edit, WM_SETFONT, Some(WPARAM(a.fonts.text.0 as usize)), Some(LPARAM(1)));
             }),
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => with(|a| a.fit()),
             // The display went on or off. (That's the only news asked for.)
