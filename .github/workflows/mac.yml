@@ -15,8 +15,13 @@ concurrency:
 
 jobs:
   mac:
-    runs-on: macos-15
-    timeout-minutes: 25
+    # An older kind of Mac, and two with Apple's own chips. Sometimes GitHub has none free of one kind.
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-15-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -24,17 +29,17 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: mac-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: mac-
+          key: ${{ matrix.on }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: ${{ matrix.on }}-
 
       - name: Build
         run: |
           mkdir -p pictures
           rustup toolchain install stable --profile minimal
-          rustup target add --toolchain stable x86_64-apple-darwin
-          cargo +stable build --release --locked 2>&1 | tee pictures/build.txt
-          cargo +stable build --release --locked --target x86_64-apple-darwin 2>&1 | tail -30
-          bash mac/bundle.sh target/release/sidetune target/x86_64-apple-darwin/release/sidetune
+          rustup target add --toolchain stable x86_64-apple-darwin aarch64-apple-darwin
+          # For Intel at the same time as for Apple's chips.
+          cargo +stable build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin 2>&1 | tee pictures/build.txt
+          bash mac/bundle.sh target/{x86_64,aarch64}-apple-darwin/release/sidetune
           ditto -c -k --keepParent SideTune.app pictures/SideTune-Mac.zip
 
       # The tests that ask YouTube are left out: it often turns GitHub's computers away.
@@ -50,8 +55,15 @@ jobs:
       - name: Keep the pictures
         if: always()
         run: |
-          cd pictures
-          git init -q -b mac-pictures
-          git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Pictures of ${GITHUB_SHA::7}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" mac-pictures
+          to="https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY"
+          # (The others do the same at about the same time.)
+          for try in 1 2 3 4 5; do
+            rm -rf all
+            git clone -q --depth 1 -b mac-pictures "$to" all || git init -q -b mac-pictures all
+            rm -rf "all/${{ matrix.on }}"
+            cp -R pictures "all/${{ matrix.on }}"
+            git -C all add -A
+            git -C all -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "${{ matrix.on }}: ${GITHUB_SHA::7}"
+            git -C all push -q "$to" mac-pictures && break
+            sleep $((RANDOM % 8 + 2))
+          done
