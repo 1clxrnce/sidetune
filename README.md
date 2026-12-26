@@ -22,7 +22,7 @@ at it and it grows into the player, move away and it shrinks again. The music go
 | --- | --- |
 | **Goes where you want** | Drag the player to the left, the top or the right, anywhere along the edge, on any screen |
 | **Finds anything** | Songs, artists, albums and playlists from YouTube Music, with suggestions while you type |
-| **Looks like glass** | It takes on the colours of whatever is behind it, or those of the album cover |
+| **Looks like glass** | While a song plays, it takes on the colours of the album cover |
 | **Sounds even** | Quiet songs are raised to match the others, and songs can fade into each other |
 | **Keeps your music** | Liked songs, playlists and a queue, all on your PC. No account to make |
 | **Knows when to stop** | A sleep timer that fades the music out |
@@ -114,7 +114,7 @@ The options are a short list, and each line opens a small page:
   song. It fades away over the last 20 seconds.
 - **Sound**: even volume, which raises quiet songs so that you don't have to, and crossfade,
   which starts the next song while this one fades out, over 3 or 6 seconds.
-- **Look**: clear, medium or frosted glass, or the colours of the album cover.
+- **Look**: clear, medium or frosted glass, or no glass, with only the colours of the album cover.
 - **Notch**: its place, how much of it there is, its size, and whether it's glass too.
 - **General**: keep the player open, start with Windows, suggestions, and lightweight mode.
   Under "More options": save your playlists and liked songs to a file, add them from one, and
@@ -127,9 +127,10 @@ your mouse. If you come back within ten seconds, you're still on the same page. 
 while something is full screen.
 
 The player looks like glass: it takes on the colours of whatever is behind it, on every
-page, and follows along when that changes or when you move it. To do that it copies that
+page, and follows along when that changes or when you move it. While a song plays, most of
+the colour comes from its album cover. To see what's behind it, it copies that
 part of the screen every now and then. The copy stays in memory and is never saved or sent.
-For colours from the album cover instead, click ⋯, then Look.
+For the album cover alone, click ⋯, then Look.
 
 The notch can be glass as well. It takes the colours right next to it, about once a second.
 

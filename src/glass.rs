@@ -17,7 +17,7 @@ use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{BitBlt, GetDC, ReleaseDC, SRCCOPY};
 use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
 
-use crate::draw::{Canvas, Look, Rc, WHITE, luma, mix, pack, rgb, rounded, smooth};
+use crate::draw::{Canvas, Look, Rc, WHITE, Wash, field, luma, mix, pack, rgb, rounded, seen, smooth, stronger};
 
 /// How much of the screen around the panel is looked at, in pixels at 100% scaling.
 const AROUND: f32 = 48.0;
@@ -25,6 +25,8 @@ const AROUND: f32 = 48.0;
 const CELL: f32 = 4.0;
 /// White text has to stay readable, so it never gets brighter than this.
 const BRIGHTEST: f32 = 88.0;
+/// How much of the glass's colour comes from the album while a song is on.
+const STAIN: f32 = 0.78;
 
 /// How much of what's behind it the glass lets through.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -67,6 +69,33 @@ struct Ask {
     screen: Rc,
     scale: f32,
     how: Strength,
+    /// The colours of the album that's playing.
+    wash: Option<Wash>,
+}
+
+/// The album's colours in the glass, and how much of them there is.
+struct Stain {
+    wash: Wash,
+    much: f32,
+}
+
+impl Stain {
+    /// Goes a part of the way to other colours, or to none. True when it's there.
+    fn toward(&mut self, to: Option<&Wash>, part: f32) -> bool {
+        let much = to.map_or(0.0, |_| 1.0);
+        // (Out of nothing, only the amount changes.)
+        let far = to.map_or(0.0, |to| self.wash.toward(to, if self.much == 0.0 { 1.0 } else { part }));
+        let far = if self.much == 0.0 { 0.0 } else { far };
+        let there = far < 3.0 && (much - self.much).abs() < 0.02;
+        self.much = if there { much } else { self.much + (much - self.much) * part };
+        there
+    }
+
+    /// What's behind the panel, `c`, with them on it: a light place stays lighter than a dark one.
+    fn on(&self, c: [f32; 3], x: f32, y: f32) -> [f32; 3] {
+        let (wash, light) = (self.wash.at(x, y), 0.65 + 0.6 * luma(c) / 255.0);
+        std::array::from_fn(|k| c[k] + (wash[k] * light - c[k]) * STAIN * self.much)
+    }
 }
 
 /// What the panel looks like in front of what's behind it. The accent isn't filled in.
@@ -98,7 +127,7 @@ impl Glass {
         let done = Arc::<(Mutex<Done>, Condvar)>::default();
         let (windows, answer) = (windows.map(|w| w.0 as isize), done.clone());
         _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
-            Watcher { windows, out: false, ring: None, spot: Rc::default(), now: None, aim: None, fading: false, looks: 0 }.work(get, |no, sheet, lively| {
+            Watcher { windows, out: false, ring: None, spot: Rc::default(), now: None, aim: None, fading: false, looks: 0, stain: Stain { wash: Wash::NONE, much: 0.0 } }.work(get, |no, sheet, lively| {
                 let mut d = answer.0.lock().unwrap();
                 d.no = no;
                 if sheet.is_some() {
@@ -112,9 +141,9 @@ impl Glass {
         Glass { asks, no: 0, done }
     }
 
-    pub fn ask(&mut self, why: Why, spot: Rc, screen: Rc, scale: f32, how: Strength) {
+    pub fn ask(&mut self, why: Why, spot: Rc, screen: Rc, scale: f32, how: Strength, wash: Option<Wash>) {
         self.no += 1;
-        _ = self.asks.send(Ask { no: self.no, why, spot, screen, scale, how });
+        _ = self.asks.send(Ask { no: self.no, why, spot, screen, scale, how, wash });
     }
 
     /// The newest answer, if nobody has taken it yet.
@@ -153,6 +182,7 @@ struct Watcher {
     /// Still on the way from one to the other.
     fading: bool,
     looks: u32,
+    stain: Stain,
 }
 
 impl Watcher {
@@ -205,15 +235,17 @@ impl Watcher {
         let still = ask.why == Why::Watch && self.spot == ask.spot;
         if still && let (Some(now), Some(aim)) = (&mut self.now, &self.aim) {
             self.looks += 1;
-            if self.fading {
-                // Step by step, so that it doesn't jump.
+            // Step by step, so that it doesn't jump.
+            let stained = self.stain.toward(ask.wash.as_ref(), 0.3);
+            if self.fading || !stained {
                 self.fading = apart(&now.cells, &aim.cells) > 2.0;
                 let part = if self.fading { 0.4 } else { 1.0 };
                 for (c, aim) in now.cells.iter_mut().zip(&aim.cells) {
                     *c = std::array::from_fn(|i| c[i] + (aim[i] - c[i]) * part);
                 }
             }
-            let faded = self.now.as_ref().filter(|_| self.fading).map(|now| now.sheet(ask));
+            self.fading |= !stained;
+            let faded = self.now.as_ref().filter(|_| self.fading).map(|now| now.sheet(ask, &self.stain));
             if self.fading && !self.looks.is_multiple_of(4) {
                 return faded;
             }
@@ -237,7 +269,8 @@ impl Watcher {
         }
         let mut map = copy(area, ask.spot, ask.scale)?;
         map.blur(ask.how.blur());
-        let sheet = map.sheet(ask);
+        self.stain.toward(ask.wash.as_ref(), 1.0);
+        let sheet = map.sheet(ask, &self.stain);
         (self.spot, self.ring, self.fading) = (ask.spot, None, false);
         (self.now, self.aim) = (Some(map.clone()), Some(map));
         Some(sheet)
@@ -338,15 +371,16 @@ impl Map {
         }
     }
 
-    fn sheet(&self, ask: &Ask) -> Sheet {
-        let (look, bright) = self.look(ask.spot, ask.scale, ask.how);
+    fn sheet(&self, ask: &Ask, stain: &Stain) -> Sheet {
+        let (look, bright) = self.look(ask.spot, ask.scale, ask.how, stain);
         Sheet { spot: ask.spot, at: Instant::now(), look, bright }
     }
 
     /// The panel's colours in front of this, and the brightest one behind its text.
-    fn look(&self, spot: Rc, scale: f32, how: Strength) -> (Look, u32) {
+    fn look(&self, spot: Rc, scale: f32, how: Strength, stain: &Stain) -> (Look, u32) {
         let (w, h) = (spot.w, spot.h);
-        let tinted: Vec<[f32; 3]> = self.cells.iter().map(|&c| tint(c, how)).collect();
+        let part = |i: i32, from: i32, of: i32| (from as f32 + (i as f32 + 0.5) * self.cell as f32) / of as f32;
+        let tinted: Vec<[f32; 3]> = self.cells.iter().zip(0..).map(|(&c, i)| tint(stain.on(c, part(i % self.cols, self.x, w), part(i / self.cols, self.y, h)), how)).collect();
         let at = |col: i32, row: i32| tinted[(row.clamp(0, self.rows - 1) * self.cols + col.clamp(0, self.cols - 1)) as usize];
         let place = |v: i32, from: i32| ((v - from) as f32 + 0.5) / self.cell as f32 - 0.5;
         let mut back = smooth(at, w, h, |x| place(x, self.x), |y| place(y, self.y));
@@ -377,10 +411,10 @@ impl Map {
             pack(sum.map(|s| s / n))
         };
         let all = part(Rc { x: 0, y: 0, w, h }.grown(-near));
-        let bright = tinted.iter().copied().max_by(|a, b| luma(*a).total_cmp(&luma(*b))).map_or(0, pack);
-        // Darker than what's around it, or lighter where that's dark already.
-        let field = part(Rc { x: w / 25, y: h / 40, w: w * 2 / 3, h: h / 13 });
-        let field = if luma(rgb(field)) > 50.0 { mix(field, 0, 0.24) } else { mix(field, WHITE, 0.13) };
+        let bright = tinted.iter().copied().max_by(|a, b| seen(*a).total_cmp(&seen(*b))).map_or(0, pack);
+        // (With the light on it.)
+        let bright = mix(bright, WHITE, 0.06);
+        let field = field(part(Rc { x: w / 25, y: h / 40, w: w * 2 / 3, h: h / 13 }));
         let card = mix(mix(all, 0x15151b, 0.35), WHITE, 0.1);
         (Look { accent: 0, field, card, dim: mix(mix(all, bright, 0.5), WHITE, 0.8), edge: mix(all, WHITE, 0.3), back }, bright)
     }
@@ -388,11 +422,8 @@ impl Map {
 
 /// A colour seen through the glass: a bit stronger, and never too bright for white text.
 fn tint(c: [f32; 3], how: Strength) -> [f32; 3] {
-    let grey = luma(c);
-    let c = c.map(|v| (grey + (v - grey) * 1.35).clamp(0.0, 255.0));
-    // As bright as the eye sees it: a pure green is brighter than its luma says.
-    let seen = c.map(|v| (v / 255.0).powf(2.2));
-    let bright = (255.0 * (0.2126 * seen[0] + 0.7152 * seen[1] + 0.0722 * seen[2]).powf(1.0 / 2.2)).max(1.0);
+    let c = stronger(c, 1.35);
+    let bright = seen(c).max(1.0);
     let scale = BRIGHTEST * (1.0 - (-bright / BRIGHTEST).exp()) / bright;
     let c: [f32; 3] = std::array::from_fn(|i| [6.0, 6.0, 8.0][i] + c[i] * scale);
     if how == Strength::Frosted { std::array::from_fn(|i| c[i] + ([48.0, 49.0, 56.0][i] - c[i]) * 0.4) } else { c }
@@ -447,7 +478,13 @@ pub fn differ(a: &Shades, b: &Shades, far: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::draw::{contrast, hint, over};
+    use crate::draw::{Picture, contrast, hint, over};
+
+    const PLAIN: Stain = Stain { wash: Wash::NONE, much: 0.0 };
+
+    fn album(color: u32) -> Stain {
+        Stain { wash: Wash::new(&Picture { size: 40, pixels: vec![color; 1600] }, 0.7), much: 1.0 }
+    }
 
     const SPOT: Rc = Rc { x: 10, y: 100, w: 300, h: 430 };
 
@@ -460,21 +497,24 @@ mod tests {
     #[test]
     fn text_stays_readable_on_any_glass() {
         let screens: [&dyn Fn(i32, i32) -> u32; 9] = [&|_, _| 0xffffff, &|_, _| 0, &|_, _| 0xffff00, &|_, _| 0x00ff00, &|_, _| 0xff0000, &|_, _| 0x0000ff, &|_, _| 0x00ffff, &|x, _| if x < 160 { 0xffffff } else { 0 }, &|_, y| if y < 300 { 0x101010 } else { 0xffe0a0 }];
+        let albums = [PLAIN, album(0xffffff), album(0xffff00), album(0xff0000), album(0x0000ff)];
         for (i, (screen, how)) in screens.iter().flat_map(|s| Strength::ALL.map(|h| (s, h))).enumerate() {
             let mut m = map(screen);
             m.blur(how.blur());
-            let (look, bright) = m.look(SPOT, 1.0, how);
-            assert_eq!(look.back.len(), 300 * 430);
-            // (Not the rim: there's no text on it.)
-            for b in (0..40).flat_map(|x| (0..60).map(move |y| (12 + x * 7, 12 + y * 7))).map(|(x, y)| look.back[y * 300 + x]) {
-                assert!(contrast(b, WHITE) > 5.5, "white on {b:06x}, screen {i}");
-                assert!(contrast(b, look.dim) > 4.0, "dim {:06x} on {b:06x}, screen {i}", look.dim);
-                for accent in [0xff8a5c, 0xf7e7c9, 0xf1f1f5, 0x9cb8ff] {
-                    assert!(contrast(b, over(accent, bright)) > 3.0, "accent {accent:06x} on {b:06x}, screen {i}");
+            for stain in &albums {
+                let (look, bright) = m.look(SPOT, 1.0, how, stain);
+                assert_eq!(look.back.len(), 300 * 430);
+                // (Not the rim: there's no text on it.)
+                for b in (0..40).flat_map(|x| (0..60).map(move |y| (12 + x * 7, 12 + y * 7))).map(|(x, y)| look.back[y * 300 + x]) {
+                    assert!(contrast(b, WHITE) > 5.5, "white on {b:06x}, screen {i}");
+                    assert!(contrast(b, look.dim) > 4.0, "dim {:06x} on {b:06x}, screen {i}", look.dim);
+                    for accent in [0xff8a5c, 0xf7e7c9, 0xf1f1f5, 0x9cb8ff] {
+                        assert!(contrast(b, over(accent, bright)) > 3.0, "accent {accent:06x} on {b:06x}, screen {i}");
+                    }
                 }
+                assert!(contrast(look.field, hint(look.field)) > 4.5, "hint on {:06x}, screen {i}", look.field);
+                assert!(contrast(look.card, hint(look.card)) > 4.5, "hint on the card {:06x}, screen {i}", look.card);
             }
-            assert!(contrast(look.field, hint(look.field)) > 4.5, "hint on {:06x}, screen {i}", look.field);
-            assert!(contrast(look.card, hint(look.card)) > 4.5, "hint on the card {:06x}, screen {i}", look.card);
         }
     }
 
@@ -483,9 +523,27 @@ mod tests {
         // Blue at the left of the panel's middle, orange at the right.
         let mut m = map(|x, _| if x < 160 { 0x2040c0 } else { 0xd08030 });
         m.blur(3);
-        let back = m.look(SPOT, 1.0, Strength::Medium).0.back;
+        let back = m.look(SPOT, 1.0, Strength::Medium, &PLAIN).0.back;
         let (left, right) = (rgb(back[200 * 300 + 40]), rgb(back[200 * 300 + 260]));
         assert!(left[2] > left[0] + 40.0 && right[0] > right[2] + 40.0, "{left:?} {right:?}");
+    }
+
+    #[test]
+    fn takes_the_colours_of_the_album() {
+        // On white, on black and on blue: a red album makes it red.
+        for screen in [0xffffff, 0, 0x2040c0] {
+            for how in Strength::ALL {
+                let [r, g, b] = rgb(map(|_, _| screen).look(SPOT, 1.0, how, &album(0xc02818)).0.back[200 * 300 + 150]);
+                assert!(r > g + 40.0 && r > b + 40.0, "{r} {g} {b} on {screen:06x}, {how:?}");
+            }
+        }
+        // It gets there step by step, from one album to another and to none.
+        let mut stain = PLAIN;
+        for to in [Some(album(0xc02818).wash), Some(album(0x2030d0).wash), None] {
+            let steps = (1..100).find(|_| stain.toward(to.as_ref(), 0.3)).unwrap();
+            assert!((4..25).contains(&steps), "{steps}");
+        }
+        assert_eq!(stain.much, 0.0);
     }
 
     #[test]

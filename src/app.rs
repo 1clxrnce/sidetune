@@ -32,7 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, GUID, PCWSTR, w};
 
 use crate::glass::{self, Glass, Shades, Strength};
-use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, Stamp, WHITE, colorref, wide};
+use crate::draw::{self, Align, Canvas, Edge, Fonts, Look, Picture, Rc, Stamp, WHITE, Wash, colorref, wide};
 use crate::library::{self, Library, Playlist};
 use crate::media::{self, Media};
 use crate::meter::{Levels, Meter};
@@ -192,6 +192,9 @@ struct Cover {
     small: Picture,
     /// For the notch: at rest, beside a name, and on the way to the panel.
     notch: [Picture; 3],
+    /// For the glass.
+    wash: Wash,
+    accent: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1446,7 +1449,7 @@ impl App {
 
     fn set_look(&mut self, look: Look) {
         self.dress(&look);
-        self.accent = look.accent;
+        self.accent = self.art.as_deref().map_or(look.accent, |a| a.accent);
         self.shine = None;
         self.look = look;
         self.make_blank();
@@ -1486,8 +1489,10 @@ impl App {
         unsafe { _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: x + s.size.0 / 2, y: y + s.size.1 / 2 }, MONITOR_DEFAULTTONEAREST), &mut info) };
         let m = info.rcMonitor;
         let scale = self.dpi as f32 / 96.0;
+        // (Until a new song's cover is here, the last one's colours stay.)
+        let wash = self.song().and(self.art.as_deref()).map(|a| a.wash);
         if let Some(g) = &mut self.glass {
-            g.ask(why, Rc { x, y, w: s.size.0, h: s.size.1 }, Rc { x: m.left, y: m.top, w: m.right - m.left, h: m.bottom - m.top }, scale, self.strength);
+            g.ask(why, Rc { x, y, w: s.size.0, h: s.size.1 }, Rc { x: m.left, y: m.top, w: m.right - m.left, h: m.bottom - m.top }, scale, self.strength, wash);
         }
     }
 
@@ -1927,7 +1932,7 @@ impl App {
             if let Some(big) = cover(&url, size) {
                 let look = Look::new(Some(&big), w, h);
                 let notch = [rest, card, size / 2].map(|s| big.small(s));
-                post(hwnd, Event::Art(Box::new(Cover { small: big.small(small), notch, big, url }), look));
+                post(hwnd, Event::Art(Box::new(Cover { small: big.small(small), notch, wash: Wash::new(&big, w as f32 / h as f32), accent: draw::accent(&big), big, url }), look));
             }
         });
     }
@@ -2249,12 +2254,15 @@ impl App {
             Event::Art(art, look) if self.song().is_some_and(|s| s.thumb == art.url) && art.big.size == self.px(ART) => {
                 self.art = Some(art);
                 if let Some(bright) = self.shine {
-                    // Only the accent comes from the cover.
-                    self.accent = look.accent;
-                    self.look.accent = draw::over(look.accent, bright);
+                    self.accent = self.art.as_deref().map_or(look.accent, |a| a.accent);
+                    self.look.accent = draw::over(self.accent, bright);
                     self.make_blank();
                     self.redraw();
                     self.nudge();
+                    // The glass takes its colours.
+                    if self.open {
+                        self.look_behind(glass::Why::Watch);
+                    }
                 } else {
                     self.set_look(look);
                 }

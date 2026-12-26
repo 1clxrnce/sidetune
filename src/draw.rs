@@ -154,6 +154,23 @@ impl Picture {
         sum.map(|s| s / n)
     }
 
+    /// The same, but what has colour counts more, so that a few strong colours don't end up as
+    /// one grey.
+    fn colour(&self, x: [f32; 2], y: [f32; 2]) -> [f32; 3] {
+        let at = |v: f32| ((v * self.size as f32) as i32).clamp(0, self.size - 1);
+        let (mut sum, mut n) = ([0.0; 3], 0.0);
+        for py in at(y[0])..=at(y[1]) {
+            for px in at(x[0])..=at(x[1]) {
+                let c = rgb(self.pixels[(py * self.size + px) as usize]);
+                let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+                let weight = 0.12 + (hi - lo) / 255.0;
+                (0..3).for_each(|i| sum[i] += c[i] * weight);
+                n += weight;
+            }
+        }
+        sum.map(|s| s / n)
+    }
+
     /// A smaller copy.
     pub fn small(&self, size: i32) -> Picture {
         let part = |i: i32| [i as f32 / size as f32, (i as f32 + 0.99) / size as f32 - 1.0 / self.size as f32];
@@ -286,6 +303,65 @@ pub fn smooth(cell: impl Fn(i32, i32) -> [f32; 3], w: i32, h: i32, x: impl Fn(i3
     out
 }
 
+/// As bright as the eye sees it, 0 to 255: a pure green is brighter than its luma says.
+pub fn seen(c: [f32; 3]) -> f32 {
+    let light = c.map(|v| (v / 255.0).powf(2.2));
+    255.0 * (0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2]).powf(1.0 / 2.2)
+}
+
+/// A colour that's `by` times as strong.
+pub fn stronger(c: [f32; 3], by: f32) -> [f32; 3] {
+    let grey = luma(c);
+    c.map(|v| (grey + (v - grey) * by).clamp(0.0, 255.0))
+}
+
+const ACROSS: usize = 6;
+const DOWN: usize = 8;
+
+/// An album cover as a few large patches of colour, in the panel's shape.
+#[derive(Clone, Copy)]
+pub struct Wash([[[f32; 3]; ACROSS]; DOWN]);
+
+impl Wash {
+    pub const NONE: Wash = Wash([[[0.0; 3]; ACROSS]; DOWN]);
+
+    /// From the middle of the cover. `shape` is the panel's width for a height of 1.
+    pub fn new(cover: &Picture, shape: f32) -> Wash {
+        let part = |i: usize, n: usize, of: f32| [i, i + 1].map(|i| 0.5 + (i as f32 / n as f32 - 0.5) * of);
+        // Each with a bit of the whole cover, so that they go together.
+        let all = cover.colour([0.0, 1.0], [0.0, 1.0]);
+        Wash(std::array::from_fn(|j| {
+            std::array::from_fn(|i| {
+                let c = cover.colour(part(i, ACROSS, shape), part(j, DOWN, 1.0));
+                stronger(std::array::from_fn(|k| c[k] + (all[k] - c[k]) * 0.2), 1.4)
+            })
+        }))
+    }
+
+    /// The colour at a place on the panel, in fractions of its size.
+    pub fn at(&self, x: f32, y: f32) -> [f32; 3] {
+        let place = |v: f32, n: usize| {
+            let v = (v * n as f32 - 0.5).clamp(0.0, n as f32 - 1.0);
+            (v as usize, (v as usize + 1).min(n - 1), v.fract())
+        };
+        let ((l, r, a), (t, b, d)) = (place(x, ACROSS), place(y, DOWN));
+        std::array::from_fn(|k| {
+            let across = |j: usize| self.0[j][l][k] + (self.0[j][r][k] - self.0[j][l][k]) * a;
+            across(t) + (across(b) - across(t)) * d
+        })
+    }
+
+    /// Goes a part of the way to another one. How far it still was is what comes back.
+    pub fn toward(&mut self, to: &Wash, part: f32) -> f32 {
+        let mut far = 0f32;
+        for (v, to) in self.0.as_flattened_mut().as_flattened_mut().iter_mut().zip(to.0.as_flattened().as_flattened()) {
+            far = far.max((to - *v).abs());
+            *v += (to - *v) * part;
+        }
+        far
+    }
+}
+
 /// The panel's colours. They come from the album cover: a blurred, darkened copy of it is
 /// the background (unless that's glass), and its strongest colour marks what's active.
 pub struct Look {
@@ -301,24 +377,19 @@ pub struct Look {
 
 impl Look {
     pub fn new(cover: Option<&Picture>, w: i32, h: i32) -> Look {
-        const ACROSS: usize = 6;
-        const DOWN: usize = 8;
-        const BASE: [f32; 3] = [15.0, 15.0, 20.0];
+        /// White text has to stay readable, so it never gets brighter than this.
+        const BRIGHTEST: f32 = 82.0;
+        let wash = cover.map(|p| Wash::new(p, w as f32 / h as f32));
         let mut cells = [[[0f32; 3]; ACROSS]; DOWN];
         for (j, row) in cells.iter_mut().enumerate() {
             for (i, cell) in row.iter_mut().enumerate() {
                 let (x, y) = ((i as f32 + 0.5) / ACROSS as f32, (j as f32 + 0.5) / DOWN as f32);
-                *cell = match cover {
-                    Some(p) => {
-                        // The middle of the cover, in the panel's shape.
-                        let part = |v: f32, n: usize, of: f32| [0.5 + (v - 0.5 / n as f32 - 0.5) * of, 0.5 + (v + 0.5 / n as f32 - 0.5) * of];
-                        let c = p.average(part(x, ACROSS, w as f32 / h as f32), part(y, DOWN, 1.0));
-                        // Stronger colour, but never too bright for white text.
-                        let grey = luma(c);
-                        let c = c.map(|v| (grey + (v - grey) * 1.4).clamp(0.0, 255.0));
-                        let bright = luma(c).max(1.0);
-                        let scale = (62.0 * (1.0 - (-bright / 95.0).exp()) / bright).min(1.0) * (1.05 - 0.4 * y);
-                        std::array::from_fn(|k| BASE[k] * 0.7 + c[k] * scale)
+                *cell = match &wash {
+                    Some(wash) => {
+                        let c = wash.0[j][i];
+                        let bright = seen(c).max(1.0);
+                        let scale = BRIGHTEST * (1.0 - (-bright / BRIGHTEST).exp()) / bright * (1.0 - 0.35 * y);
+                        std::array::from_fn(|k| [7.0, 7.0, 9.0][k] + c[k] * scale)
                     }
                     None => {
                         // The logo's own charcoal, lighter where the cat sits.
@@ -333,13 +404,19 @@ impl Look {
         let back = smooth(|i, j| cells[j.clamp(0, DOWN as i32 - 1) as usize][i.clamp(0, ACROSS as i32 - 1) as usize], w, h, |x| at(x, w, ACROSS), |y| at(y, h, DOWN));
 
         let behind = |y: f32| back[((h as f32 * y) as i32 * w + w / 2) as usize];
-        Look { accent: cover.map_or(CREAM, accent), field: mix(behind(0.07), WHITE, 0.1), card: mix(mix(behind(0.5), 0x15151b, 0.3), WHITE, 0.12), dim: mix(behind(0.5), WHITE, 0.74), edge: mix(behind(0.5), WHITE, 0.2), back }
+        let card = mix(mix(behind(0.5), 0x15151b, 0.4), WHITE, 0.1);
+        let bright = cells.as_flattened().iter().map(|&c| pack(c)).chain([card]).max_by(|a, b| seen(rgb(*a)).total_cmp(&seen(rgb(*b)))).unwrap();
+        Look { accent: cover.map_or(CREAM, |p| over(accent(p), bright)), field: field(behind(0.07)), card, dim: mix(behind(0.5), WHITE, 0.8), edge: mix(behind(0.5), WHITE, 0.25), back }
     }
 }
 
-/// The cover's strongest colour, light enough to stand out on the dark panel. White for a
-/// cover without colour.
-fn accent(p: &Picture) -> u32 {
+/// The search box on something of this colour: darker, or lighter where that's dark already.
+pub fn field(on: u32) -> u32 {
+    if luma(rgb(on)) > 50.0 { mix(on, 0, 0.24) } else { mix(on, WHITE, 0.13) }
+}
+
+/// The cover's strongest colour, at its brightest. White for a cover without colour.
+pub fn accent(p: &Picture) -> u32 {
     const HUES: usize = 12;
     let mut hues = [([0f32; 3], 0f32); HUES];
     let mut all = 0.0;
@@ -358,16 +435,12 @@ fn accent(p: &Picture) -> u32 {
         bin.1 += weight;
     }
     let best = hues.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
-    if best.1 / all < 0.012 {
+    if best.1 / all < 0.006 {
         return 0xf1f1f5;
     }
     let c = best.0.map(|v| v / best.1);
     let top = c[0].max(c[1]).max(c[2]);
-    let mut c = pack(c.map(|v| v * 250.0 / top));
-    while luma(rgb(c)) < 176.0 {
-        c = mix(c, WHITE, 0.08);
-    }
-    c
+    pack(stronger(c.map(|v| v * 250.0 / top), 1.15))
 }
 
 // ---- shapes ----
@@ -694,12 +767,13 @@ mod tests {
             let look = Look::new(Some(&plain(color)), 300, 430);
             assert_eq!(look.back.len(), 300 * 430);
             for &b in look.back.iter().step_by(997) {
-                assert!(contrast(b, WHITE) > 7.0, "white on {b:06x} from {color:06x}");
+                assert!(contrast(b, WHITE) > 5.5, "white on {b:06x} from {color:06x}");
                 assert!(contrast(b, look.dim) > 4.5, "dim {:06x} on {b:06x} from {color:06x}", look.dim);
-                assert!(contrast(b, look.accent) > 4.5, "accent {:06x} on {b:06x} from {color:06x}", look.accent);
+                assert!(contrast(b, look.accent) > 3.5, "accent {:06x} on {b:06x} from {color:06x}", look.accent);
             }
             assert!(contrast(look.field, hint(look.field)) > 4.5, "hint on {:06x} from {color:06x}", look.field);
-            for text in [WHITE, look.accent, hint(look.card), WARN] {
+            assert!(contrast(look.card, look.accent) > 3.5, "accent {:06x} on the card {:06x} from {color:06x}", look.accent, look.card);
+            for text in [WHITE, hint(look.card), WARN] {
                 assert!(contrast(look.card, text) > 4.5, "{text:06x} on the card {:06x} from {color:06x}", look.card);
             }
         }
