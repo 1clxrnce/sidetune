@@ -61,7 +61,11 @@ case "drag":
     mouse(.leftMouseUp, at)
 case "icon":
     // The one in the menu bar. (With anything after it, the right button.)
-    let r = windows().first { $0.2 == 25 }!.1
+    // From macOS 26 on they're all the system's own windows, and the newest is the one furthest left.
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let r = windows().first { $0.2 == 25 }?.1 ?? all.filter { $0["kCGWindowLayer"] as? Int == 25 }
+        .map { CGRect(dictionaryRepresentation: $0["kCGWindowBounds"] as! CFDictionary)! }
+        .filter { $0.width < 60 && $0.minY < 5 }.min { $0.minX < $1.minX }!
     let at = CGPoint(x: r.midX, y: r.midY)
     glide(at)
     let right = a.count > 1
