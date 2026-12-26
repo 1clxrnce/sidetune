@@ -44,16 +44,29 @@ jobs:
 
       # The tests that ask YouTube are left out: it often turns GitHub's computers away.
       - name: Test
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           cargo +stable test --release --locked -- --skip yt:: --skip stream:: 2>&1 | tee pictures/tests.txt
 
       - name: Try it
-        if: always()
+        if: ${{ !cancelled() }}
         run: bash mac/try.sh
 
+      # GitHub's Macs have no sharp screen, so this copy draws as if they had one.
+      - name: Try it with twice as many pixels
+        if: ${{ !cancelled() }}
+        run: |
+          sed -i '' 's/fold(1.0, f64::max)/fold(2.0, f64::max)/' src/mac.rs
+          grep -q 'fold(2.0' src/mac.rs
+          here=$(rustc -vV | sed -n 's/^host: //p')
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo +stable build --release --locked --target $here
+          mv SideTune.app Real.app
+          bash mac/bundle.sh target/$here/release/sidetune
+          bash mac/try.sh sharp
+          git checkout src/mac.rs
+
       - name: Keep the pictures
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           to="https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY"
           # (The others do the same at about the same time.)

@@ -36,7 +36,10 @@ fn enter<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 
 /// Paints the panel if something in it has changed, and keeps going what moves.
 fn show() {
-    let Some((on, busy)) = with(|a| (a.panel_on, a.busy())) else { return };
+    let Some((on, busy, typing)) = with(|a| (a.panel_on, a.busy(), a.typing_place())) else { return };
+    if TYPING_AT.replace(typing) != typing {
+        unsafe { _ = SetWindowPos(EDIT, None, typing.x, typing.y, typing.w, typing.h, SWP_NOACTIVATE | SWP_NOZORDER) };
+    }
     if on && mac::stale(false) {
         with(|a| {
             a.paint(HDC(PANEL.0));
@@ -56,6 +59,8 @@ fn show() {
 thread_local! {
     /// The search box's colour.
     static FIELD: Cell<u32> = const { Cell::new(0) };
+    /// Where the search box is on the panel.
+    static TYPING_AT: Cell<Rc> = const { Cell::new(Rc { x: 0, y: 0, w: 0, h: 0 }) };
     static MOVING: Cell<bool> = const { Cell::new(false) };
     static HELPER: OnceCell<Retained<Helper>> = const { OnceCell::new() };
 }

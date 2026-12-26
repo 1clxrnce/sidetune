@@ -57,6 +57,13 @@ case "drag":
     mouse(.leftMouseDown, here())
     glide(at, .leftMouseDragged)
     mouse(.leftMouseUp, at)
+case "icon":
+    // The one in the menu bar.
+    let r = windows().first { $0.2 == 25 }!.1
+    let at = CGPoint(x: r.midX, y: r.midY)
+    glide(at)
+    mouse(.leftMouseDown, at)
+    mouse(.leftMouseUp, at)
 case "scroll":
     CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(a[1])!, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
 case "type":
@@ -64,6 +71,7 @@ case "type":
         for down in [true, false] {
             let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)!
             var c = c
+            e.flags = []
             e.keyboardSetUnicodeString(stringLength: 1, unicodeString: &c)
             e.post(tap: .cghidEventTap)
             usleep(12_000)
@@ -76,13 +84,5 @@ case "key":
         e.post(tap: .cghidEventTap)
         usleep(20_000)
     }
-case "sharp":
-    // A screen with two pixels for each point, if there is one.
-    let id = CGMainDisplayID()
-    let all = CGDisplayCopyAllDisplayModes(id, [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary) as! [CGDisplayMode]
-    let fit = all.filter { $0.pixelWidth == 2 * $0.width && $0.width >= 900 }.min { $0.width < $1.width }
-    print(all.count, "modes;", fit.map { "\($0.width) x \($0.height)" } ?? "none is sharp")
-    if let fit { print(CGDisplaySetDisplayMode(id, fit, nil).rawValue) }
-    sleep(3)
 default: print("what?")
 }

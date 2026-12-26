@@ -1137,7 +1137,9 @@ impl App {
     /// Where the text in the search box is: a window of its own.
     fn typing_place(&self) -> Rc {
         let (f, h) = (self.place(Hit::Field), self.px(18));
-        Rc { x: f.x + self.px(34), y: f.y + (f.h - h) / 2, w: f.w - self.px(34 + 30), h }
+        // (Apple's letters are wider: the hint needs the room of the cross, which isn't there yet.)
+        let end = if cfg!(target_os = "macos") && !self.has_text() { 8 } else { 30 };
+        Rc { x: f.x + self.px(34), y: f.y + (f.h - h) / 2, w: f.w - self.px(34 + end), h }
     }
 
     /// Shows or hides the two windows as things stand.
