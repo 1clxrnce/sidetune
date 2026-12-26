@@ -111,11 +111,12 @@ struct Icon {
 }
 
 type Attributes = CFRetained<CFDictionary<CFString, CFType>>;
+type Icons = HashMap<(char, u32), Option<Shared<Icon>>>;
 
 thread_local! {
     /// What's needed for a line of text, by font and size.
     static LETTERS: RefCell<HashMap<(Face, u32), Attributes>> = RefCell::default();
-    static ICONS: RefCell<HashMap<(char, u32), Option<Shared<Icon>>>> = RefCell::default();
+    static ICONS: RefCell<Icons> = RefCell::default();
 }
 
 fn letters(font: HFONT) -> Attributes {

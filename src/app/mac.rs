@@ -226,8 +226,10 @@ pub(super) fn choose_file(save: bool, then: impl FnOnce(Option<PathBuf>) + Send 
                 spawn(move || then(file));
             }
         });
-        // It's the only thing that needs the app to be in front.
-        NSApplication::sharedApplication(mtm).activate();
+        // It's the only thing that needs the app to be in front. (The newer way to ask for that
+        // isn't there before macOS 14.)
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
         panel.beginWithCompletionHandler(&done);
     });
 }
