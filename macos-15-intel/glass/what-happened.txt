@@ -1,15 +1,25 @@
+mac/try.sh: line 74: ./hand: No such file or directory
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 81: ./hand: No such file or directory
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 84: ./hand: No such file or directory
+mac/try.sh: line 84: ./hand: No such file or directory
 full screen: only the icon, or nothing
-screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
-mouse (200.0, 300.0) may post: true
-2147483630 Window Server (1907.0, -1.0, 10.0, 18.0)
-0 hand (0.0, -44.0, 1920.0, 44.0)
-0 hand (0.0, 0.0, 1920.0, 1080.0)
+mac/try.sh: line 85: ./hand: No such file or directory
+mac/try.sh: line 85: ./hand: No such file or directory
+mac/try.sh: line 86: ./hand: No such file or directory
 after the shortcut the same
-screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
-mouse (200.0, 300.0) may post: true
+mac/try.sh: line 86: ./hand: No such file or directory
 afterwards the notch is back
-layer 25 alpha 1 (1677.0, 0.0, 28.0, 24.0)
-layer 3 alpha 1 (1902.0, 427.0, 18.0, 166.0)
-screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
-mouse (200.0, 300.0) may post: true
+mac/try.sh: line 87: ./hand: No such file or directory
 full: still running
