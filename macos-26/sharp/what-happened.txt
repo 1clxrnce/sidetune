@@ -1,0 +1,10 @@
+layer 3 alpha 1 (714.0, 153.0, 300.0, 430.0)
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
+mouse (864.0, 313.0) may post: true
+layer 3 alpha 1 (1006.0, 285.0, 18.0, 165.0)
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
+mouse (300.0, 300.0) may post: true
+at rest: processor % and memory:
+0.0  52M 
+SideTune [15961]: 64-bit    Footprint: 52 MB (16384 bytes per page)
+look: still running
