@@ -2,6 +2,8 @@
 
 <img src="assets/readme/banner.webp" alt="SideTune: a notch at the edge of the screen grows into a music player that takes the colours of each album" width="880">
 
+<br>
+
 <a href="https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune.exe"><img src="assets/readme/download-windows.png" alt="Download for Windows" width="340"></a>
 &nbsp;
 <a href="https://github.com/1clxrnce/sidetune/releases/latest/download/SideTune-Mac.zip"><img src="assets/readme/download-mac.png" alt="Download for Mac" width="340"></a>
@@ -23,16 +25,16 @@ notch. Point at it and it grows into the player, move away and it shrinks again.
 
 ## What it does
 
-| | |
-| --- | --- |
-| 🔎 **Finds anything** | Songs, artists, albums and playlists from YouTube Music, with suggestions while you type |
-| 🎨 **Wears your music** | The player is made of glass, and takes the colours of the album cover |
-| 📌 **Goes where you want** | Drag it to the left, the top or the right, anywhere along the edge, on any screen |
-| ❤️ **Keeps your music** | Liked songs, playlists and a queue, all on your computer. No account to make |
-| 🎚️ **Sounds even** | Quiet songs are raised to match the others, and songs can fade into each other |
-| 🌙 **Knows when to stop** | A sleep timer that fades the music out |
-| ⌨️ **Comes when you call** | One shortcut brings it out from any app, and the media keys work too |
-| 🪶 **Weighs almost nothing** | A download of 3 MB, with no browser inside |
+<table>
+<tr><td>🔎&nbsp;<b>Finds&nbsp;anything</b></td><td>Songs, artists, albums and playlists from YouTube Music, with suggestions while you type</td></tr>
+<tr><td>🎨&nbsp;<b>Wears&nbsp;your&nbsp;music</b></td><td>The player is made of glass, and takes the colours of the album cover</td></tr>
+<tr><td>📌&nbsp;<b>Goes&nbsp;where&nbsp;you&nbsp;want</b></td><td>Drag it to the left, the top or the right, anywhere along the edge, on any screen</td></tr>
+<tr><td>❤️&nbsp;<b>Keeps&nbsp;your&nbsp;music</b></td><td>Liked songs, playlists and a queue, all on your computer. No account to make</td></tr>
+<tr><td>🎚️&nbsp;<b>Sounds&nbsp;even</b></td><td>Quiet songs are raised to match the others, and songs can fade into each other</td></tr>
+<tr><td>🌙&nbsp;<b>Knows&nbsp;when&nbsp;to&nbsp;stop</b></td><td>A sleep timer that fades the music out</td></tr>
+<tr><td>⌨️&nbsp;<b>Comes&nbsp;when&nbsp;you&nbsp;call</b></td><td>One shortcut brings it out from any app, and the media keys work too</td></tr>
+<tr><td>🪶&nbsp;<b>Weighs&nbsp;almost&nbsp;nothing</b></td><td>A download of 3 MB, with no browser inside</td></tr>
+</table>
 
 <div align="center">
 <img src="assets/readme/pages.webp" alt="The song playing, the search, the queue and the library" width="880">
@@ -155,9 +157,10 @@ while something is full screen.
 
 The player looks like glass: it takes on the colours of whatever is behind it, on every
 page, and follows along when that changes or when you move it. While a song plays, most of
-the colour comes from its album cover. To see what's behind it, it copies that
-part of the screen every now and then. The copy stays in memory and is never saved or sent.
-For the album cover alone, click ⋯, then Look.
+the colour comes from its album cover. For the album cover alone, click ⋯, then Look.
+
+On Windows, it copies that part of the screen every now and then to see what's behind it. The copy stays in memory and is never saved
+or sent.
 
 On a Mac nothing is copied: the Mac itself blurs what's behind the player, and doesn't tell the app
 what that is. So SideTune never asks to record your screen.
@@ -290,6 +293,7 @@ To publish a version, raise it in `Cargo.toml` and push a tag with the same numb
 - `src/notch.rs` draws the notch and moves it. `src/meter.rs` listens to the song for its bars.
 - `src/glass.rs` copies what's behind the player and turns it into glass.
 - `src/draw.rs` draws it all with plain Windows calls, and picks the colours from the cover.
+- `src/mac.rs` and the files named `mac.rs` or `_mac.rs` do on a Mac what Windows does in the others.
 
 The approach (which requests to make, and playing them through rodio) comes from
 [ytm-rs / Aeri](https://github.com/grapedjuice/ytm-rs). The code here is its own.
