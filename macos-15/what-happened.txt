@@ -6,8 +6,8 @@ layer 3 alpha 1 (714.0, 150.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (600.0, 600.0) may post: true
 open: processor % and memory:
-0.7  21M-
-SideTune [2167]: 64-bit    Footprint: 21 MB (16384 bytes per page)
+1.0  21M-
+SideTune [5038]: 64-bit    Footprint: 21 MB (16384 bytes per page)
 used it: still running
 IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
 layer 25 alpha 1 (781.0, 0.0, 28.0, 24.0)
@@ -23,6 +23,18 @@ layer 3 alpha 1 (397.0, 25.0, 166.0, 18.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (200.0, 600.0) may post: true
 moved it: still running
+volume and like, before and after the shortcuts:
+volume=0.70
+volume=0.70
+"liked":[{"id":"1E2ihUl6ed4","title":"Bad Habit","artist":"Steve Lacy
+layer 25 alpha 1 (781.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (330.0, 35.0, 300.0, 430.0)
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
+mouse (795.0, 12.0) may post: true
+layer 25 alpha 1 (781.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (397.0, 25.0, 166.0, 18.0)
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
+mouse (795.0, 12.0) may post: true
 after Quit, this should say gone: GONE
 x=330
 y=35
@@ -36,12 +48,12 @@ glassnotch=false
 shortcut=true
 suggest=true
 pinned=false
-volume=0.70
+volume=0.80
 even=true
 smooth=0
 light=false
 at rest: processor % and memory:
-0.0  19M 
-SideTune [3187]: 64-bit    Footprint: 19 MB (16384 bytes per page)
+0.1  18M 
+SideTune [6530]: 64-bit    Footprint: 18 MB (16384 bytes per page)
 at rest: still running
        1

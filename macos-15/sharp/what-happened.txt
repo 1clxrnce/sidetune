@@ -8,5 +8,5 @@ screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (300.0, 300.0) may post: true
 at rest: processor % and memory:
 0.0  18M 
-SideTune [5377]: 64-bit    Footprint: 18 MB (16384 bytes per page)
+SideTune [11403]: 64-bit    Footprint: 18 MB (16384 bytes per page)
 look: still running
