@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use windows::Win32::Foundation::HWND;
+use crate::sys::HWND;
 
 use crate::draw::{Canvas, Edge, Picture, Rc, WHITE, mix, pack, rgb};
 use crate::glass::Shades;

@@ -37,14 +37,9 @@ impl App {
 
     /// The text in the search box, where Windows draws it.
     pub(super) fn paint_typed(&self, c: &Canvas) {
-        let (mut text, r) = ([0u16; 256], self.typing_place());
-        let mut inner = RECT::default();
-        let n = unsafe {
-            SendMessageW(self.edit, EM_GETRECT, None, Some(LPARAM(&raw mut inner as isize)));
-            GetWindowTextW(self.edit, &mut text)
-        } as usize;
-        let (text, color) = if n == 0 { (HINT.get().encode_utf16().collect(), draw::hint(self.look.field)) } else { (text[..n].to_vec(), TEXT) };
-        c.text_at(&text, (r.x + inner.left, r.y + inner.top), r, self.fonts.text, color);
+        let (text, r, (x, y)) = (side::text(self.edit), self.typing_place(), side::text_corner(self.edit));
+        let (text, color) = if text.is_empty() { (HINT.get(), draw::hint(self.look.field)) } else { (text.as_str(), TEXT) };
+        c.text_at(text, (r.x + x, r.y + y), r, self.fonts.text, color);
     }
 
     /// Where the song's cover is.

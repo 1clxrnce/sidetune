@@ -1,6 +1,10 @@
 // The app's icon (also beside the clock), and the manifest that gives it Windows' current text boxes.
+#[cfg(windows)]
 fn main() {
     println!("cargo:rerun-if-changed=assets");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
     let mut r = winresource::WindowsResource::new();
     r.set_icon("assets/icon.ico").set("ProductName", "SideTune").set("FileDescription", "SideTune");
     r.set_manifest(
@@ -11,3 +15,6 @@ fn main() {
     );
     r.compile().expect("the Windows resource compiler");
 }
+
+#[cfg(not(windows))]
+fn main() {}

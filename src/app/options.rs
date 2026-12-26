@@ -1,8 +1,6 @@
 //! The options: a short list, with a page behind most of its lines. Also what two of those
 //! pages are about: the sleep timer, and the keys that work in every app.
 
-use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
-
 use super::*;
 
 use crate::glass::Strength;
@@ -170,7 +168,7 @@ impl App {
             _ = KillTimer(Some(self.hwnd), SLIM);
             if self.light && !self.open {
                 self.covers.want(vec![], true);
-                _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+                side::give_back();
             }
         }
     }

@@ -12,12 +12,16 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Dwm::DwmFlush;
-use windows::Win32::Graphics::Gdi::{BitBlt, GetDC, ReleaseDC, SRCCOPY};
-use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+use crate::sys::HWND;
+use crate::draw::{Look, Rc, WHITE, Wash, field, luma, mix, pack, rgb, rounded, seen, smooth, stronger};
 
-use crate::draw::{Canvas, Look, Rc, WHITE, Wash, field, luma, mix, pack, rgb, rounded, seen, smooth, stronger};
+/// Pictures of the screen.
+#[cfg(target_os = "macos")]
+#[path = "glass/mac.rs"]
+mod screen;
+#[cfg(windows)]
+#[path = "glass/win.rs"]
+mod screen;
 
 /// How much of the screen around the panel is looked at, in pixels at 100% scaling.
 const AROUND: f32 = 48.0;
@@ -214,16 +218,9 @@ impl Watcher {
     /// Windows can't.
     fn leave_out(&mut self, out: bool) -> bool {
         if self.out != out {
-            let how = if out { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
-            let done = self.windows.iter().filter(|&&w| unsafe { SetWindowDisplayAffinity(HWND(w as _), how) }.is_ok()).count() == 2;
-            self.out = out && done;
-            if out && !done {
-                self.windows.iter().for_each(|&w| _ = unsafe { SetWindowDisplayAffinity(HWND(w as _), WDA_NONE) });
+            self.out = screen::leave_out(self.windows, out);
+            if out && !self.out {
                 return false;
-            }
-            if out {
-                // From the next frame on.
-                unsafe { _ = DwmFlush() };
             }
         }
         true
@@ -282,25 +279,12 @@ fn apart(a: &[[f32; 3]], b: &[[f32; 3]]) -> f32 {
     a.iter().zip(b).flat_map(|(a, b)| (0..3).map(|i| (a[i] - b[i]).abs())).fold(0.0, f32::max)
 }
 
-/// Copies a part of the screen.
-fn screen(area: Rc) -> Option<Canvas> {
-    let c = Canvas::on_screen(area.w, area.h).ok()?;
-    unsafe {
-        let from = GetDC(None);
-        let done = BitBlt(c.dc, 0, 0, area.w, area.h, Some(from), area.x, area.y, SRCCOPY);
-        ReleaseDC(None, from);
-        done.ok()?;
-    }
-    Some(c)
-}
-
 fn copy(area: Rc, spot: Rc, scale: f32) -> Option<Map> {
     let cell = (CELL * scale).round().max(2.0) as i32;
     if area.w < cell || area.h < cell {
         return None;
     }
-    let mut c = screen(area)?;
-    Some(Map::new(c.pixels(), area, spot, cell))
+    Some(Map::new(&screen::copy(area)?, area, spot, cell))
 }
 
 /// The average colours around the panel, in large squares.
@@ -441,8 +425,7 @@ pub const DARK: Shades = [[10.0, 10.0, 13.0]; 6];
 /// can't be seen without hiding it from screenshots; what's next to it looks much the same.
 /// `along` says that the colours follow each other from left to right.
 pub fn shades(area: Rc, along: bool, how: Strength) -> Option<Shades> {
-    let mut c = screen(area)?;
-    let pixels = c.pixels();
+    let pixels = screen::copy(area)?;
     let long = if along { area.w } else { area.h };
     let mut sums = [[0.0; 3]; 6];
     let mut n = [0.0f32; 6];

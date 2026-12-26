@@ -159,7 +159,7 @@ impl App {
         let mut c = Canvas::on_screen(s.size.0, s.size.1).ok()?;
         self.paint_on(&mut c, flies);
         self.paint_typed(&c);
-        Some(Shot { at: (self.xy.0 - s.middle.0, self.xy.1 - s.middle.1), w: s.size.0, h: s.size.1, pixels: c.pixels().to_vec(), rim: self.look.edge, shadow: shadows().then(|| self.dpi as f32 / 96.0), flies })
+        Some(Shot { at: (self.xy.0 - s.middle.0, self.xy.1 - s.middle.1), w: s.size.0, h: s.size.1, pixels: c.pixels().to_vec(), rim: self.look.edge, shadow: side::shadows().then(|| self.dpi as f32 / 96.0), flies })
     }
 
     /// The notch's next frame.
@@ -415,13 +415,6 @@ impl App {
 fn short(title: &str) -> &str {
     let end = [" (", " [", " - "].iter().filter_map(|s| title.find(s)).filter(|i| *i > 0).min();
     &title[..end.unwrap_or(title.len())]
-}
-
-/// Windows draws shadows under windows.
-fn shadows() -> bool {
-    let mut on = BOOL(1);
-    unsafe { _ = SystemParametersInfoW(SPI_GETDROPSHADOW, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
-    on.as_bool()
 }
 
 #[cfg(test)]

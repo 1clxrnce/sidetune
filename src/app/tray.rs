@@ -2,10 +2,15 @@
 //! what's needed most.
 
 use super::*;
+use crate::draw::wide;
+use side::{TRAY, xy};
 
-use windows::Win32::System::LibraryLoader::GetProcAddress;
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::UI::Controls::LoadIconWithScaleDown;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::*;
-use windows::core::PCSTR;
+use windows::core::{BOOL, PCSTR, PCWSTR, w};
 
 /// The icon's number in the app's resources. (The first is the app's own.)
 const ICON: PCWSTR = PCWSTR(1 as _);

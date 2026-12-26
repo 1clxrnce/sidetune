@@ -8,9 +8,11 @@ description = "A tiny music player for the edge of the screen"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Windows' own HTTPS, so no crypto library is built in.
+# The system's own HTTPS, so no crypto library is built in.
 ureq = { version = "3.6", default-features = false, features = ["native-tls", "gzip", "json"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4"] }
+
+[target.'cfg(windows)'.dependencies]
 # The version rodio's audio output uses, so it is only built once.
 windows = { version = "0.62.2", features = [
     "Foundation", "Media", "Storage_Streams",
@@ -20,7 +22,20 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[build-dependencies]
+# Apple's own windows, drawing and media keys. (Some of these are what rodio's audio output uses.)
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-text = "0.3"
+objc2-image-io = "0.3"
+objc2-media-player = "0.3"
+objc2-quartz-core = "0.3"
+
+[target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
 # Small rather than fast: it only has to keep up with one song.

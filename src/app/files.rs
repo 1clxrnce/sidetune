@@ -1,34 +1,11 @@
 //! Keeping the playlists in a file of the user's choice, and getting them back from one.
 
-use std::path::{Path, PathBuf};
-
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoTaskMemFree};
-use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-use windows::Win32::UI::Shell::{FOS_FORCEFILESYSTEM, FileOpenDialog, FileSaveDialog, IFileDialog, SIGDN_FILESYSPATH};
+use std::path::Path;
 
 use super::*;
 
 /// Nobody has this many playlists.
 const LARGEST: u64 = 64 << 20;
-
-/// Lets the user choose a file. None if they'd rather not.
-fn choose(save: bool) -> Option<PathBuf> {
-    unsafe {
-        let d: IFileDialog = CoCreateInstance(if save { &FileSaveDialog } else { &FileOpenDialog }, None, CLSCTX_INPROC_SERVER).ok()?;
-        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("SideTune playlists"), pszSpec: w!("*.json") }]).ok()?;
-        d.SetDefaultExtension(w!("json")).ok()?;
-        d.SetOptions(d.GetOptions().ok()? | FOS_FORCEFILESYSTEM).ok()?;
-        d.SetTitle(if save { w!("Save your playlists and liked songs") } else { w!("Add playlists from a file") }).ok()?;
-        if save {
-            d.SetFileName(w!("SideTune playlists.json")).ok()?;
-        }
-        d.Show(None).ok()?;
-        let name = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let path = name.to_string().ok().map(PathBuf::from);
-        CoTaskMemFree(Some(name.0.cast()));
-        path
-    }
-}
 
 fn bring(file: &Path) -> Option<Library> {
     if std::fs::metadata(file).ok()?.len() > LARGEST {
@@ -48,13 +25,7 @@ impl App {
         }
         let hwnd = self.hwnd.0 as isize;
         let text = if save { self.library.backup() } else { vec![] };
-        // On a thread of its own, so that the music and the panel go on.
-        spawn(move || {
-            let ready = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-            let file = choose(save);
-            if ready {
-                unsafe { CoUninitialize() };
-            }
+        side::choose_file(save, move |file| {
             post(hwnd, if save { Event::Kept(file.map(|f| library::write(&f, &text).is_ok())) } else { Event::Brought(file.map(|f| bring(&f))) });
         });
     }
