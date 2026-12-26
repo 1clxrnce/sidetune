@@ -58,12 +58,42 @@ case "drag":
     glide(at, .leftMouseDragged)
     mouse(.leftMouseUp, at)
 case "icon":
-    // The one in the menu bar.
+    // The one in the menu bar. (With anything after it, the right button.)
     let r = windows().first { $0.2 == 25 }!.1
     let at = CGPoint(x: r.midX, y: r.midY)
     glide(at)
-    mouse(.leftMouseDown, at)
-    mouse(.leftMouseUp, at)
+    let right = a.count > 1
+    mouse(right ? .rightMouseDown : .leftMouseDown, at, right ? .right : .left)
+    mouse(right ? .rightMouseUp : .leftMouseUp, at, right ? .right : .left)
+case "bar":
+    for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [] where (w["kCGWindowLayer"] as! Int) >= 0 {
+        print(w["kCGWindowLayer"]!, w["kCGWindowOwnerName"] ?? "?", CGRect(dictionaryRepresentation: w["kCGWindowBounds"] as! CFDictionary)!)
+    }
+case "behind", "full":
+    // Another app, for so many seconds: something bright and colourful, perhaps as a full screen.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let w = NSWindow(contentRect: NSScreen.main!.visibleFrame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    w.title = "Something else"
+    w.collectionBehavior = .fullScreenPrimary
+    let rows = NSStackView()
+    rows.orientation = .vertical
+    rows.spacing = 0
+    rows.distribution = .fillEqually
+    for color in [NSColor.white, .systemOrange, .white, .systemTeal, .black, .systemGreen, .white] {
+        let v = NSView()
+        v.wantsLayer = true
+        v.layer!.backgroundColor = color.cgColor
+        rows.addArrangedSubview(v)
+        v.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+    }
+    w.contentView = rows
+    w.setFrame(NSScreen.main!.visibleFrame, display: true)
+    w.makeKeyAndOrderFront(nil)
+    app.activate(ignoringOtherApps: true)
+    if a[0] == "full" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { w.toggleFullScreen(nil) } }
+    DispatchQueue.main.asyncAfter(deadline: .now() + Double(a[1])!) { exit(0) }
+    app.run()
 case "scroll":
     CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(a[1])!, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
 case "type":

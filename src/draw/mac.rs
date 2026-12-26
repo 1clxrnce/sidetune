@@ -18,7 +18,7 @@ use objc2_foundation::NSString;
 use objc2_image_io::CGImageSource;
 
 use super::{Align, Picture, Rc, Stamp, mix, rgb};
-use crate::sys::{self, Face, HDC, HFONT, HWND};
+use crate::sys::{self, Face, HFONT, HWND};
 
 unsafe extern "C-unwind" {
     /// (`objc2` leaves this one out.)
@@ -202,10 +202,6 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    pub fn new(_: HDC, w: i32, h: i32) -> Result<Canvas> {
-        Canvas::on_screen(w, h)
-    }
-
     pub fn on_screen(w: i32, h: i32) -> Result<Canvas> {
         let bits: Box<[_]> = (0..(w.max(0) * h.max(0)) as usize).map(|_| std::cell::UnsafeCell::new(0)).collect();
         // SAFETY: the pixels stay where they are, and as long as the context.
@@ -286,8 +282,9 @@ impl Canvas {
         unsafe { std::slice::from_raw_parts(self.bits.as_ptr() as *const u32, self.bits.len()) }
     }
 
-    pub fn show(&self, _: HDC) {
-        if let Some(i) = image(self.all(), self.w, self.h, false) {
+    /// Shows it as the panel. `clear` says that it can be seen through.
+    pub fn show(&self, clear: bool) {
+        if let Some(i) = image(self.all(), self.w, self.h, clear) {
             sys::show(&i);
         }
     }
@@ -295,9 +292,16 @@ impl Canvas {
     /// Hands the top left part of the canvas to the notch's window at `at`, with how solid each
     /// pixel is. (`only` is the part that has changed. Here all of it goes.)
     pub fn layer(&self, _: HWND, at: Rc, _: Option<Rc>) {
-        let part: Vec<u32> = self.all().chunks_exact(self.w as usize).take(at.h as usize).flat_map(|row| &row[..at.w as usize]).copied().collect();
+        let mut part: Vec<u32> = self.all().chunks_exact(self.w as usize).take(at.h as usize).flat_map(|row| &row[..at.w as usize]).copied().collect();
+        let Some(solid) = image(&part, at.w, at.h, true) else { return };
+        let Some(back) = sys::notch_back(at.x, at.y, at.w, at.h) else { return sys::show_notch(&solid, None, at.x, at.y, at.w, at.h) };
+        // Its rim is half there already, and stays.
+        let was = part.clone();
+        let whole = |p: u32| p >> 24 == 255;
+        super::see_through(&mut part, |i| whole(was[i]).then_some(back), 0.7, sys::DARK);
+        part.iter_mut().zip(was).filter(|(_, was)| !whole(*was)).for_each(|(p, was)| *p = was);
         if let Some(i) = image(&part, at.w, at.h, true) {
-            sys::show_notch(&i, at.x, at.y, at.w, at.h);
+            sys::show_notch(&i, Some(&solid), at.x, at.y, at.w, at.h);
         }
     }
 

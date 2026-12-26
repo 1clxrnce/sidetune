@@ -53,16 +53,39 @@ use() {
   ./hand type "abc"; sleep 1; shot 19-typed-after-shortcut
   ./hand key 46 ca; sleep 1.5; shot 21-shortcut-again
   end "moved it"
-  ./hand icon; sleep .8; shot 22-icon
+  echo "volume and like, before and after the shortcuts:"; sleep 1; grep volume "$data/settings.ini"; grep -o '"liked":\[[^]]\{0,60\}' "$data/library.json" | head -1
+  ./hand key 126 ca; sleep .3; ./hand key 126 ca; sleep .5; shot 22a-louder; ./hand key 37 ca; sleep .6; shot 22b-like; sleep 3
+  grep volume "$data/settings.ini"; grep -o '"liked":\[[^]]\{0,60\}' "$data/library.json" | head -1
+  # The icon: the player comes with one click and goes with the next.
+  ./hand icon; sleep 1; shot 22c-icon; ./hand windows; ./hand icon; sleep 1; ./hand windows
+  ./hand icon right; sleep .8; shot 22-icon-menu
   # (The last line of the menu is Quit: up from the top.)
   ./hand key 126; sleep .3; ./hand key 36; sleep 2; end "after Quit, this should say gone"
   cat "$data/settings.ini"
   kill -0 $app 2>/dev/null && quit
-  start two "edge=left"; ./hand move s 600 600; sleep 9; shot 20-notch-at-the-left
+  start two "edge=left
+glassnotch=true"; ./hand move s 600 600; sleep 9; shot 20-notch-at-the-left
   cost "at rest"; end "at rest"
   # Opened a second time, as from the Applications folder.
   open SideTune.app; sleep 2; shot 23-opened-again; pgrep -x SideTune | wc -l; quit; pkill -x SideTune
 }
-if [ "$1" = sharp ]; then look; else use; fi > $out/what-happened.txt 2>&1
+# Glass, in front of something bright, and full screens.
+behind() {
+  ./hand move s 200 300
+  for glass in clear medium frosted off; do
+    start glass "edge=right
+glass=$glass
+glassnotch=true"
+    ./hand behind 9 & sleep 1.5; ./hand move p 150 160; sleep 1.5; shot 40-$glass-song
+    ./hand click p 202 29; sleep 1.5; shot 41-$glass-home
+    if [ $glass = medium ]; then ./hand move s 200 300; sleep 2; shot 42-glass-notch; fi
+    wait $!; quit
+  done
+  start full "edge=right"; ./hand move s 200 300; sleep 5; ./hand full 9 & sleep 4.5
+  echo "full screen: only the icon, or nothing"; ./hand windows; ./hand bar; shot 43-full
+  ./hand key 46 ca; sleep 1; echo "after the shortcut the same"; ./hand windows; shot 44-full-shortcut
+  sleep 5; echo "afterwards the notch is back"; ./hand windows; shot 45-after-full; end full; quit
+}
+if [ "$1" = glass ]; then behind; elif [ "$1" = sharp ]; then look; else use; fi > $out/what-happened.txt 2>&1
 cp ~/Library/Logs/DiagnosticReports/SideTune* $out/ 2>/dev/null
 cat $out/what-happened.txt $out/*.log

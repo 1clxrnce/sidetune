@@ -508,8 +508,44 @@ fn polygon(p: (f32, f32), v: &[(f32, f32)]) -> f32 {
     near * side
 }
 
+/// Makes a picture's background see-through: `back` says for each pixel what that is, if there's
+/// any. What differs from it stays solid, such as letters. In front of `under`, the picture looks
+/// as it did, so whatever else is there only adds its own colours. For a Mac, which blurs what's
+/// behind a window itself.
+#[cfg(any(test, target_os = "macos"))]
+pub fn see_through(pixels: &mut [u32], back: impl Fn(usize) -> Option<u32>, much: f32, under: u32) {
+    for (i, p) in pixels.iter_mut().enumerate() {
+        let Some(back) = back(i) else {
+            *p |= 0xff << 24;
+            continue;
+        };
+        let (c, b, u) = (rgb(*p), rgb(back), rgb(under));
+        let far = (0..3).map(|k| (c[k] - b[k]).abs()).fold(0.0, f32::max);
+        let clear = much * (1.0 - ((far - 12.0) / 90.0).clamp(0.0, 1.0));
+        let solid = (255.0 * (1.0 - clear)).round();
+        let c: [u32; 3] = std::array::from_fn(|k| (c[k] - (1.0 - solid / 255.0) * u[k]).round().clamp(0.0, solid) as u32);
+        *p = (solid as u32) << 24 | c[0] << 16 | c[1] << 8 | c[2];
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_see_through_picture_looks_the_same_in_front_of_the_dark() {
+        let (back, under) = (0x40283c, 0x1c1c22);
+        let was = [back, 0xffffff, 0x4a3246, 0x1e1d24, 0xff7ad9];
+        let mut p = was;
+        see_through(&mut p, |i| (i != 3).then_some(back), 0.5, under);
+        assert_eq!(p.map(|p| p >> 24), [128, 255, 128, 255, 255]);
+        for (p, was) in p.into_iter().zip(was) {
+            let left = 1.0 - (p >> 24) as f32 / 255.0;
+            for k in 0..3 {
+                let seen = rgb(p)[k] + left * rgb(under)[k];
+                assert!((seen - rgb(was)[k]).abs() <= 1.0, "{p:08x} {was:06x}");
+            }
+        }
+    }
+
     use super::*;
 
     fn plain(color: u32) -> Picture {

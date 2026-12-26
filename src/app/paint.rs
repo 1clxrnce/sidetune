@@ -6,6 +6,7 @@ use crate::draw::INK;
 const SHUFFLE: &str = "\u{e8b1}";
 
 impl App {
+    #[cfg(windows)]
     pub(super) fn paint(&self, dc: HDC) {
         if let Ok(mut c) = Canvas::new(dc, self.px(WIDTH), self.px(HEIGHT)) {
             self.paint_on(&mut c, false);

@@ -133,6 +133,9 @@ pub(super) fn paint_now(app: &App) {
     }
 }
 
+/// (Here the notch's glass is only its colours.)
+pub(super) fn notch_glass(_: Option<u32>) {}
+
 /// Something on this screen is full screen, such as a video or a game.
 pub(super) fn full_screen(monitor: HMONITOR) -> bool {
     unsafe {

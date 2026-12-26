@@ -50,7 +50,10 @@ jobs:
 
       - name: Try it
         if: ${{ !cancelled() }}
-        run: bash mac/try.sh
+        run: |
+          defaults write com.apple.universalaccess reduceTransparency -bool false || true
+          bash mac/try.sh
+          bash mac/try.sh glass
 
       # GitHub's Macs have no sharp screen, so this copy draws as if they had one.
       - name: Try it with twice as many pixels

@@ -7,7 +7,7 @@ use std::ptr::{NonNull, null_mut};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
-use objc2::runtime::{NSObjectProtocol, ProtocolObject, Sel};
+use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_core_graphics::CGColor;
@@ -42,7 +42,7 @@ fn show() {
     }
     if on && mac::stale(false) {
         with(|a| {
-            a.paint(HDC(PANEL.0));
+            paint_now(a);
             a.fetch_covers();
         });
     }
@@ -73,6 +73,10 @@ fn ring(id: usize) {
             let p = a.mouse();
             if a.hovering && !a.notch_zone().has(p.x, p.y) {
                 a.off_tab();
+            }
+            // Now it can be seen through, if it's glass.
+            if a.glass_notch {
+                a.nudge();
             }
         }
         _ => a.timer(id),
@@ -178,12 +182,29 @@ pub(super) fn name(_: HWND, name: &str) {
 pub(super) fn tell_when_left(_: HWND) {}
 
 pub(super) fn paint_now(app: &App) {
-    app.paint(HDC(PANEL.0));
+    let (w, h) = (app.px(WIDTH), app.px(HEIGHT));
+    let Ok(mut c) = Canvas::on_screen(w, h) else { return };
+    app.paint_on(&mut c, false);
+    let glass = app.glass.is_some() && app.look.back.len() == (w * h) as usize;
+    if glass {
+        // While a song is on, most of the colour comes from its cover.
+        let song = app.song().is_some() && app.art.is_some();
+        let much = if song { [0.62, 0.46, 0.3] } else { [0.9, 0.78, 0.55] }[app.strength as usize];
+        // (The cover itself is no glass, not even where it's dark.)
+        let cover = app.on_song().then(|| (app.art_place(), draw::rounded(app.art_place(), app.px(14) as f32)));
+        let solid = |i: i32| cover.as_ref().is_some_and(|(r, out)| r.has(i % w, i / w) && out(i % w, i / w) < 0.0);
+        draw::see_through(c.pixels(), |i| (!solid(i as i32)).then(|| app.look.back[i]), much, mac::DARK);
+    }
+    mac::glaze(glass);
+    c.show(glass);
 }
 
-/// (Full-screen apps have a space of their own, and these windows don't go there.)
-pub(super) fn full_screen(_: HMONITOR) -> bool {
-    false
+pub(super) fn notch_glass(color: Option<u32>) {
+    mac::set_notch_back(color);
+}
+
+pub(super) fn full_screen(monitor: HMONITOR) -> bool {
+    mac::covered(monitor)
 }
 
 /// Ends the app, once it's done with what it does now.
@@ -608,6 +629,18 @@ define_class!(
             tray::choose(PANEL, item.tag().max(0) as usize);
             show();
         }
+
+        /// The icon in the menu bar was clicked.
+        #[unsafe(method(clicked:))]
+        fn clicked(&self, _: Option<&AnyObject>) {
+            let e = NSApplication::sharedApplication(self.mtm()).currentEvent();
+            if e.is_some_and(|e| e.r#type() == NSEventType::RightMouseUp || e.modifierFlags().contains(NSEventModifierFlags::Control)) {
+                tray::open_menu(self.mtm());
+            } else {
+                tray::show_or_hide(PANEL);
+                show();
+            }
+        }
     }
 );
 
@@ -615,7 +648,39 @@ fn dpi() -> i32 {
     (96.0 * mac::density()).round() as i32
 }
 
-fn sheet(mtm: MainThreadMarker, tab: bool, view: &NSView) -> Retained<Sheet> {
+/// What's behind a window, blurred by the Mac.
+fn blur(mtm: MainThreadMarker, all: NSRect) -> Retained<NSVisualEffectView> {
+    let v = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), all);
+    v.setMaterial(NSVisualEffectMaterial::HUDWindow);
+    v.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+    v.setState(NSVisualEffectState::Active);
+    v.setHidden(true);
+    v
+}
+
+/// The shape of the panel, for that.
+fn shape() -> Retained<NSImage> {
+    // (Apple's own corners are a bit less round than these.)
+    let round = edge::CORNER as f64 + 1.0;
+    let size = NSSize::new(2.0 * round + 1.0, 2.0 * round + 1.0);
+    let draw = RcBlock::new(move |all: NSRect| {
+        NSColor::blackColor().set();
+        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(all, round, round).fill();
+        true.into()
+    });
+    let i = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
+    i.setCapInsets(NSEdgeInsets { top: round, left: round, bottom: round, right: round });
+    i.setResizingMode(NSImageResizingMode::Stretch);
+    i
+}
+
+fn sheet(mtm: MainThreadMarker, tab: bool, views: &[&NSView]) -> Retained<Sheet> {
+    let view = NSView::initWithFrame(NSView::alloc(mtm), views[0].frame());
+    view.setWantsLayer(true);
+    for v in views {
+        v.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+        view.addSubview(v);
+    }
     let w = Sheet::alloc(mtm).set_ivars(Kind { tab });
     let how = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
     let w: Retained<Sheet> = unsafe { msg_send![super(w), initWithContentRect: view.frame(), styleMask: how, backing: NSBackingStoreType::Buffered, defer: false] };
@@ -628,14 +693,30 @@ fn sheet(mtm: MainThreadMarker, tab: bool, view: &NSView) -> Retained<Sheet> {
     w.setBackgroundColor(Some(&NSColor::clearColor()));
     w.setHasShadow(!tab);
     unsafe { w.setReleasedWhenClosed(false) };
-    w.setContentView(Some(view));
+    w.setContentView(Some(&view));
     w
 }
 
 fn make(mtm: MainThreadMarker, helper: &Helper) -> mac::Windows {
     let all = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH as f64, HEIGHT as f64));
     let (view, tab_view) = (Face::new(mtm, false, all), Face::new(mtm, true, NSRect::new(all.origin, NSSize::new(0.0, 0.0))));
-    let (panel, tab) = (sheet(mtm, false, &view), sheet(mtm, true, &tab_view));
+    let (glass, notch_glass, dark) = (blur(mtm, all), blur(mtm, tab_view.frame()), NSView::initWithFrame(NSView::alloc(mtm), all));
+    glass.setMaskImage(Some(&shape()));
+    let shade = CALayer::new();
+    shade.setFrame(all);
+    shade.setCornerRadius(edge::CORNER as f64);
+    shade.setCornerCurve(unsafe { kCACornerCurveContinuous });
+    shade.setBackgroundColor(Some(&color(mac::DARK).CGColor()));
+    shade.setHidden(true);
+    dark.setWantsLayer(true);
+    if let Some(layer) = dark.layer() {
+        layer.addSublayer(&shade);
+    }
+    let (panel, tab) = (sheet(mtm, false, &[&glass, &dark, &view]), sheet(mtm, true, &[&tab_view]));
+    // (It only is as large as the notch, and not as its window.)
+    if let Some(ground) = tab.contentView() {
+        ground.addSubview_positioned_relativeTo(&notch_glass, NSWindowOrderingMode::Below, Some(&tab_view));
+    }
     let notch = CALayer::new();
     if let Some(layer) = tab_view.layer() {
         layer.addSublayer(&notch);
@@ -662,7 +743,7 @@ fn make(mtm: MainThreadMarker, helper: &Helper) -> mac::Windows {
     view.addSubview(&edit);
     panel.setInitialFirstResponder(Some(&view));
     panel.makeFirstResponder(Some(&view));
-    mac::Windows { panel: panel.into_super(), view: view.into_super(), tab: tab.into_super(), notch, edit: edit.into_super() }
+    mac::Windows { panel: panel.into_super(), view: view.into_super(), glass, shade, tab: tab.into_super(), notch, notch_glass, edit: edit.into_super() }
 }
 
 /// The app's menu can't be seen, but the search box needs it for ⌘C, ⌘V and the like.
@@ -691,9 +772,13 @@ extern "C" fn hot_key(_: *mut c_void, event: *mut c_void, _: *mut c_void) -> i32
     0
 }
 
-/// Hears about the display going off and on again.
+/// Hears about the display going off and on again, and about apps that fill the screen.
 fn follow_display() {
     let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    for name in unsafe { [NSWorkspaceActiveSpaceDidChangeNotification, NSWorkspaceDidActivateApplicationNotification] } {
+        let block = RcBlock::new(|_: NonNull<NSNotification>| _ = enter(|a| a.check_fullscreen()));
+        std::mem::forget(unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) });
+    }
     for (name, awake) in unsafe { [(NSWorkspaceScreensDidSleepNotification, false), (NSWorkspaceScreensDidWakeNotification, true)] } {
         let block = RcBlock::new(move |_: NonNull<NSNotification>| {
             enter(|a| {

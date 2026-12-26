@@ -206,6 +206,7 @@ impl App {
         let accent = if self.paused { draw::mix(0x5b5c66, self.look.accent, 0.55) } else { self.look.accent };
         let shades = (self.glass_notch && !self.light).then_some(self.shades);
         let accent = shades.iter().flatten().fold(accent, |a, s| draw::over(a, draw::pack(*s)));
+        side::notch_glass(shades.map(|s| draw::pack(s[2])));
         self.notch.draw(middle, &Scene { edge: self.edge, scale, accent, shades, done, covers }, bars);
     }
 

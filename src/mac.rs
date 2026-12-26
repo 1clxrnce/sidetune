@@ -15,10 +15,11 @@ use anyhow::{Result, bail};
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSEvent, NSPanel, NSScreen, NSTextField, NSView, NSWorkspace};
-use objc2_core_foundation::CFRetained;
-use objc2_core_graphics::CGImage;
-use objc2_foundation::{NSNumber, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSTimer, ns_string};
+use objc2::runtime::{AnyObject, NSObjectProtocol};
+use objc2::{AnyThread, sel};
+use objc2_app_kit::{NSEvent, NSImage, NSPanel, NSScreen, NSTextField, NSView, NSVisualEffectView, NSWorkspace};
+use objc2_core_graphics::{CGImage, CGWindowListCopyWindowInfo, CGWindowListOption};
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer, ns_string};
 use objc2_quartz_core::{CALayer, CATransaction};
 
 macro_rules! handles {
@@ -138,13 +139,22 @@ flags! {
 /// (These windows always are.)
 pub const HWND_TOPMOST: HWND = HWND(null_mut());
 
+/// What the glass is made in front of. The real thing behind it comes on top of that.
+pub const DARK: u32 = 0x1c1c22;
+
 /// The real things behind the numbers.
 pub struct Windows {
     pub panel: Retained<NSPanel>,
     pub view: Retained<NSView>,
+    /// What's behind the panel, blurred. In front of it is something dark, which goes away once
+    /// the panel is open: the notch can't show what's behind while it grows.
+    pub glass: Retained<NSVisualEffectView>,
+    pub shade: Retained<CALayer>,
     pub tab: Retained<NSPanel>,
     /// The notch's picture. Its window is larger while it moves.
     pub notch: Retained<CALayer>,
+    /// What's behind the notch, while it's at rest and made of glass.
+    pub notch_glass: Retained<NSVisualEffectView>,
     pub edit: Retained<NSTextField>,
 }
 
@@ -157,6 +167,10 @@ thread_local! {
     static STALE: Cell<bool> = const { Cell::new(false) };
     /// Where the notch was drawn last.
     static NOTCH_AT: Cell<NSRect> = const { Cell::new(NSRect::ZERO) };
+    /// It has been there for a moment.
+    static NOTCH_RESTS: Cell<bool> = const { Cell::new(false) };
+    /// The colour of its glass, if it's made of that.
+    static NOTCH_BACK: Cell<Option<u32>> = const { Cell::new(None) };
     /// What happens when a timer goes off.
     static RING: Cell<fn(usize)> = const { Cell::new(|_| {}) };
 }
@@ -221,6 +235,38 @@ pub unsafe fn GetMonitorInfoW(monitor: HMONITOR, info: &mut MONITORINFO) -> BOOL
         (info.rcMonitor, info.rcWork) = (from_apple(s.frame()), from_apple(s.visibleFrame()));
     }
     BOOL(screen.is_some())
+}
+
+/// The app in front fills this screen. (That's how a Mac shows videos, for example.)
+pub fn covered(monitor: HMONITOR) -> bool {
+    let Some(screen) = NSScreen::screens(main_thread()).iter().find(|s| number(s) == monitor) else { return false };
+    let Some(front) = NSWorkspace::sharedWorkspace().frontmostApplication() else { return false };
+    // Beside the camera of a MacBook it stays black.
+    let camera = if screen.respondsToSelector(sel!(safeAreaInsets)) { screen.safeAreaInsets().top } else { 0.0 };
+    let (all, r) = (height(), screen.frame());
+    let (left, top, right, low) = (r.origin.x, all - r.max().y, r.max().x, all - r.origin.y);
+    let Some(list) = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, 0) else { return false };
+    // SAFETY: Apple's two kinds of lists are the same thing, and so are the texts and numbers in it.
+    let list = unsafe { &*(&raw const *list).cast::<NSArray<NSDictionary<NSString, AnyObject>>>() };
+    let read = |d: &NSDictionary<NSString, AnyObject>, key: &str| d.objectForKey(&NSString::from_str(key)).and_then(|v| v.downcast::<NSNumber>().ok()).map_or(f64::NAN, |n| n.as_f64());
+    let (mut filled, mut below, mut bar) = (false, false, false);
+    for w in list {
+        let Some(b) = w.objectForKey(ns_string!("kCGWindowBounds")).and_then(|b| b.downcast::<NSDictionary>().ok()) else { continue };
+        // SAFETY: it's four numbers by name.
+        let b = unsafe { &*(&raw const *b).cast::<NSDictionary<NSString, AnyObject>>() };
+        let (x, y, wide, high) = (read(b, "X"), read(b, "Y"), read(b, "Width"), read(b, "Height"));
+        match read(&w, "kCGWindowLayer") {
+            0.0 if read(&w, "kCGWindowOwnerPID") == front.processIdentifier() as f64 && x <= left && x + wide >= right && y + high >= low => {
+                filled |= y <= top;
+                below |= camera > 0.0 && y <= top + camera + 1.0;
+            }
+            // The menu bar.
+            24.0 => bar |= x < right && x + wide > left && y <= top && y + high > top,
+            _ => {}
+        }
+    }
+    // (A large window below the menu bar looks the same as a full screen below the camera.)
+    filled || below && !bar
 }
 
 pub unsafe fn MonitorFromPoint(p: POINT, otherwise: MonitorChoice) -> HMONITOR {
@@ -304,6 +350,13 @@ pub unsafe fn ShowWindow(hwnd: HWND, how: ShowWindowCommand) -> BOOL {
 pub unsafe fn SetLayeredWindowAttributes(hwnd: HWND, _: COLORREF, alpha: u8, _: LayeredFlags) -> Result<()> {
     if let Some(p) = panel(hwnd) {
         p.setAlphaValue(alpha as f64 / 255.0);
+        windows(|w| {
+            CATransaction::begin();
+            CATransaction::setAnimationDuration(0.25);
+            CATransaction::setDisableActions(alpha < 255);
+            w.shade.setOpacity(if alpha < 255 { 1.0 } else { 0.0 });
+            CATransaction::commit();
+        });
     }
     Ok(())
 }
@@ -328,9 +381,30 @@ pub fn show(image: &CGImage) {
     });
 }
 
+/// Puts what's behind the panel there, or takes it away.
+pub fn glaze(on: bool) {
+    windows(|w| {
+        if w.glass.isHidden() == on {
+            w.glass.setHidden(!on);
+            w.shade.setHidden(!on);
+        }
+    });
+}
+
+/// The notch is made of glass of this colour, or not of glass.
+pub fn set_notch_back(back: Option<u32>) {
+    NOTCH_BACK.set(back);
+}
+
+/// That colour, if the notch is at rest at this place.
+pub fn notch_back(x: i32, y: i32, w: i32, h: i32) -> Option<u32> {
+    NOTCH_BACK.get().filter(|_| NOTCH_RESTS.get() && NOTCH_AT.get() == to_apple(x, y, w, h))
+}
+
 /// Shows the notch at this place on the screen. Its window has some room to spare while it
 /// moves, because a window and its picture don't change in the same moment.
-pub fn show_notch(image: &CFRetained<CGImage>, x: i32, y: i32, w: i32, h: i32) {
+/// If it can be seen through, `solid` is its shape.
+pub fn show_notch(image: &CGImage, solid: Option<&CGImage>, x: i32, y: i32, w: i32, h: i32) {
     let at = to_apple(x, y, w, h);
     windows(|win| {
         let now = win.tab.frame();
@@ -344,8 +418,16 @@ pub fn show_notch(image: &CFRetained<CGImage>, x: i32, y: i32, w: i32, h: i32) {
         }
         place(win, at);
         unsafe { win.notch.setContents(Some(image.as_ref())) };
+        if solid.is_none() != win.notch_glass.isHidden() {
+            if let Some(solid) = solid {
+                win.notch_glass.setFrame(win.notch.frame());
+                win.notch_glass.setMaskImage(Some(&NSImage::initWithCGImage_size(NSImage::alloc(), solid, at.size)));
+            }
+            win.notch_glass.setHidden(solid.is_none());
+        }
         CATransaction::commit();
         if !still {
+            NOTCH_RESTS.set(false);
             let settle = RcBlock::new(|_: NonNull<NSTimer>| settle());
             ring_in(usize::MAX, 0.25, false, &settle);
         }
@@ -373,6 +455,7 @@ fn settle() {
         place(win, at);
         CATransaction::commit();
     });
+    NOTCH_RESTS.set(true);
     RING.get()(usize::MAX);
 }
 
