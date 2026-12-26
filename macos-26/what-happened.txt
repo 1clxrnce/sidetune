@@ -1,55 +1,60 @@
 ProductName:		macOS
 ProductVersion:		26.7.3
 BuildVersion:		25G342
-layer 3 alpha 1 (714.0, 152.0, 300.0, 430.0)
-screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (600.0, 600.0) may post: true
+mac/try.sh: line 30: ./hand: No such file or directory
+mac/try.sh: line 32: ./hand: No such file or directory
+mac/try.sh: line 33: ./hand: No such file or directory
 open: processor % and memory:
-1.3  24M 
-SideTune [7930]: 64-bit    Footprint: 24 MB (16384 bytes per page)
+0.1  24M 
+SideTune [2754]: 64-bit    Footprint: 24 MB (16384 bytes per page)
+mac/try.sh: line 35: ./hand: No such file or directory
+mac/try.sh: line 36: ./hand: No such file or directory
+mac/try.sh: line 37: ./hand: No such file or directory
+mac/try.sh: line 38: ./hand: No such file or directory
+mac/try.sh: line 38: ./hand: No such file or directory
+mac/try.sh: line 39: ./hand: No such file or directory
+mac/try.sh: line 39: ./hand: No such file or directory
+mac/try.sh: line 40: ./hand: No such file or directory
+mac/try.sh: line 40: ./hand: No such file or directory
+mac/try.sh: line 40: ./hand: No such file or directory
+mac/try.sh: line 40: ./hand: No such file or directory
+mac/try.sh: line 41: ./hand: No such file or directory
+mac/try.sh: line 41: ./hand: No such file or directory
+mac/try.sh: line 41: ./hand: No such file or directory
+mac/try.sh: line 42: ./hand: No such file or directory
+mac/try.sh: line 42: ./hand: No such file or directory
+mac/try.sh: line 42: ./hand: No such file or directory
 used it: still running
-layer 3 alpha 1 (714.0, 152.0, 300.0, 430.0)
-screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (1015.0, 367.0) may post: true
-layer 3 alpha 1 (330.0, 40.0, 300.0, 430.0)
-screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (480.0, 60.0) may post: true
-layer 3 alpha 1 (397.0, 30.0, 166.0, 18.0)
-screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (200.0, 600.0) may post: true
+mac/try.sh: line 44: ./hand: No such file or directory
+mac/try.sh: line 47: ./hand: No such file or directory
+mac/try.sh: line 47: ./hand: No such file or directory
+mac/try.sh: line 48: ./hand: No such file or directory
+mac/try.sh: line 48: ./hand: No such file or directory
+mac/try.sh: line 49: ./hand: No such file or directory
+mac/try.sh: line 49: ./hand: No such file or directory
+mac/try.sh: line 50: ./hand: No such file or directory
+mac/try.sh: line 51: ./hand: No such file or directory
+mac/try.sh: line 51: ./hand: No such file or directory
+mac/try.sh: line 52: ./hand: No such file or directory
+mac/try.sh: line 53: ./hand: No such file or directory
+mac/try.sh: line 54: ./hand: No such file or directory
 moved it: still running
 volume and like, before and after the shortcuts:
-volume=0.70
-volume=0.70
-"liked":[{"id":"1E2ihUl6ed4","title":"Bad Habit","artist":"Steve Lacy
-mac/try.sh: line 28:  9757 Trace/BPT trap: 5       ./hand icon
-layer 3 alpha 1 (397.0, 30.0, 166.0, 18.0)
-screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (200.0, 600.0) may post: true
-mac/try.sh: line 28:  9767 Trace/BPT trap: 5       ./hand icon
-layer 3 alpha 1 (397.0, 30.0, 166.0, 18.0)
-screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (200.0, 600.0) may post: true
-mac/try.sh: line 28:  9774 Trace/BPT trap: 5       ./hand icon right
+mac/try.sh: line 57: ./hand: No such file or directory
+mac/try.sh: line 57: ./hand: No such file or directory
+mac/try.sh: line 57: ./hand: No such file or directory
+mac/try.sh: line 60: ./hand: No such file or directory
+mac/try.sh: line 60: ./hand: No such file or directory
+mac/try.sh: line 60: ./hand: No such file or directory
+mac/try.sh: line 60: ./hand: No such file or directory
+mac/try.sh: line 61: ./hand: No such file or directory
+mac/try.sh: line 63: ./hand: No such file or directory
+mac/try.sh: line 63: ./hand: No such file or directory
 after Quit, this should say gone: still running
-x=330
-y=40
-edge=top
-top=152
-left=330
-notch=1.25
-style=full
-glass=medium
-glassnotch=false
-shortcut=true
-suggest=true
-pinned=false
-volume=0.70
-even=true
-smooth=0
-light=false
+edge=right
+mac/try.sh: line 67: ./hand: No such file or directory
 at rest: processor % and memory:
-0.2  25M 
-SideTune [10027]: 64-bit    Footprint: 25 MB (16384 bytes per page)
+0.3  24M 
+SideTune [3883]: 64-bit    Footprint: 24 MB (16384 bytes per page)
 at rest: still running
        1
