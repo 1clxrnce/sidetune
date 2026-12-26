@@ -1,15 +1,15 @@
-   Compiling sidetune v0.11.3 (/Users/runner/work/sidetune/sidetune)
-    Finished `release` profile [optimized] target(s) in 1m 23s
-     Running unittests src/main.rs (target/release/build/sidetune/cf59dbf3c7936c14/out/sidetune-cf59dbf3c7936c14)
+   Compiling sidetune v0.12.0 (/Users/runner/work/sidetune/sidetune)
+    Finished `release` profile [optimized] target(s) in 1m 02s
+     Running unittests src/main.rs (target/release/build/sidetune/6777484b7b282e45/out/sidetune-6777484b7b282e45)
 
 running 45 tests
 test app::edge::tests::long_titles_lose_what_was_added ... ok
-test app::tests::docks_where_it_is_dropped ... ok
 test app::tests::leaves_only_when_the_mouse_is_really_away ... ok
-test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
+test app::tests::docks_where_it_is_dropped ... ok
 test app::tests::older_settings_still_say_if_its_glass ... ok
 test app::tests::reads_settings_of_older_versions ... ok
 test draw::tests::a_see_through_picture_looks_the_same_in_front_of_the_dark ... ok
+test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
 test draw::tests::accent_follows_the_cover ... ok
 test glass::tests::notices_changes_around_it_but_not_itself ... ok
 test glass::tests::shows_what_is_behind_it ... ok
@@ -18,11 +18,11 @@ test history::tests::keeps_the_latest_songs_once ... ok
 test history::tests::shows_each_artist_once_and_learns_who_they_are ... ok
 test library::tests::a_backup_only_adds ... ok
 test draw::tests::text_stays_readable_on_any_cover ... ok
-test glass::tests::takes_the_colours_of_the_album ... ok
-test library::tests::names_numbers_and_likes ... ok
 test library::tests::comes_back_as_it_was ... ok
+test library::tests::names_numbers_and_likes ... ok
 test library::tests::reads_files_of_other_versions ... ok
 test library::tests::a_damaged_file_is_kept_and_the_copy_used ... ok
+test glass::tests::takes_the_colours_of_the_album ... ok
 test meter::tests::a_beat_fades ... ok
 test meter::tests::tells_pitches_apart_and_leaves_the_sound_alone ... ok
 test notch::tests::bars_show_a_beat_in_quiet_songs_too ... ok
@@ -49,5 +49,5 @@ test library::tests::what_cant_be_opened_isnt_overwritten ... ok
 test notch::tests::its_picture_is_what_windows_wants ... ok
 test glass::tests::text_stays_readable_on_any_glass ... ok
 
-test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 4.73s
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 3.66s
 
