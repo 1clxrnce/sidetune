@@ -1,12 +1,10 @@
-layer 25 alpha 1 (781.0, 0.0, 28.0, 24.0)
-layer 3 alpha 1 (714.0, 151.0, 300.0, 430.0)
-screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
-mouse (864.0, 311.0) may post: true
-layer 25 alpha 1 (781.0, 0.0, 28.0, 24.0)
-layer 3 alpha 1 (1006.0, 283.0, 18.0, 165.0)
-screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
-mouse (300.0, 300.0) may post: true
+mac/try.sh: line 21: ./hand: No such file or directory
+mac/try.sh: line 21: ./hand: No such file or directory
+mac/try.sh: line 22: ./hand: No such file or directory
+mac/try.sh: line 23: ./hand: No such file or directory
+mac/try.sh: line 24: ./hand: No such file or directory
+mac/try.sh: line 24: ./hand: No such file or directory
 at rest: processor % and memory:
-0.0  18M 
-SideTune [11403]: 64-bit    Footprint: 18 MB (16384 bytes per page)
+0.0  18M-
+SideTune [10945]: 64-bit    Footprint: 18 MB (16384 bytes per page)
 look: still running
