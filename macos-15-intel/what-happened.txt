@@ -1,0 +1,46 @@
+ProductName:		macOS
+ProductVersion:		15.8.3
+BuildVersion:		24H241
+layer 25 alpha 1 (1677.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
+screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
+mouse (600.0, 600.0) may post: true
+open: processor % and memory:
+2.5  18M+
+SideTune [11396]: 64-bit    Footprint: 18 MB (4096 bytes per page)
+used it: still running
+layer 25 alpha 1 (1677.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
+screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
+mouse (1911.0, 510.0) may post: true
+layer 25 alpha 1 (1677.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (330.0, 35.0, 300.0, 430.0)
+screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
+mouse (480.0, 60.0) may post: true
+layer 25 alpha 1 (1677.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (397.0, 25.0, 166.0, 18.0)
+screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
+mouse (200.0, 600.0) may post: true
+moved it: still running
+after Quit, this should say gone: GONE
+x=330
+y=35
+edge=top
+top=295
+left=330
+notch=1.25
+style=full
+glass=medium
+glassnotch=false
+shortcut=true
+suggest=true
+pinned=false
+volume=0.70
+even=true
+smooth=0
+light=false
+at rest: processor % and memory:
+0.0  17M 
+SideTune [12828]: 64-bit    Footprint: 17 MB (4096 bytes per page)
+at rest: still running
+       1
