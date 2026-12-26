@@ -19,8 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        on: [macos-15-intel, macos-15, macos-26]
-    runs-on: ${{ matrix.on }}
+        kind: [macos-15-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.kind }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -29,8 +29,8 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: ${{ matrix.on }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: ${{ matrix.on }}-
+          key: ${{ matrix.kind }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: ${{ matrix.kind }}-
 
       - name: Build
         run: |
@@ -60,10 +60,10 @@ jobs:
           for try in 1 2 3 4 5; do
             rm -rf all
             git clone -q --depth 1 -b mac-pictures "$to" all || git init -q -b mac-pictures all
-            rm -rf "all/${{ matrix.on }}"
-            cp -R pictures "all/${{ matrix.on }}"
+            rm -rf "all/${{ matrix.kind }}"
+            cp -R pictures "all/${{ matrix.kind }}"
             git -C all add -A
-            git -C all -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "${{ matrix.on }}: ${GITHUB_SHA::7}"
+            git -C all -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "${{ matrix.kind }}: ${GITHUB_SHA::7}"
             git -C all push -q "$to" mac-pictures && break
             sleep $((RANDOM % 8 + 2))
           done
