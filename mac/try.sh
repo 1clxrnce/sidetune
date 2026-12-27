@@ -110,13 +110,13 @@ options() {
   start options "edge=right"; ./hand move p 150 160; ./hand click p 246 29; sleep .6
   ./hand move p 117 179; sleep .4; shot 80-look
   ./hand click p 136 73; sleep .4; ./hand move p 213 217; sleep .4; shot 81-sound
-  ./hand click p 198 73; sleep .4; ./hand move p 43 255; sleep .4; shot 82-notch
+  ./hand click p 198 73; sleep .4; ./hand move p 150 269; sleep .4; shot 82-notch
   ./hand click p 260 73; sleep .4; ./hand move p 150 269; sleep .4; shot 83-app; ./hand move p 204 307; sleep .4; shot 84-app-file
   ./hand click p 26 72; sleep .8; shot 85-back
   # The big cover, and the words.
   ./hand click p 246 29; sleep .5; ./hand click p 74 73; sleep .4; ./hand click p 256 117; sleep 2; shot 86-big-chosen
   ./hand click p 246 29; sleep .8; shot 87-big; ./hand click p 186 408; sleep 5; shot 88-words
-  ./hand click p 246 29; sleep .5; ./hand click p 198 73; sleep .4; ./hand click p 255 255; sleep .4; shot 89-notch-lyrics
+  ./hand click p 246 29; sleep .5; ./hand click p 198 73; sleep .4; ./hand click p 150 269; sleep .4; shot 89-notch-lyrics
   grep -e cover= -e lyrics= "$data/settings.ini"; end "options"; quit
 }
 

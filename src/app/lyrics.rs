@@ -4,8 +4,6 @@
 
 use super::*;
 
-use crate::notch::Label;
-
 /// How long they stay where the user scrolled to.
 const BROWSED: Duration = Duration::from_secs(4);
 /// A line, and what's between two verses.
@@ -243,13 +241,10 @@ impl App {
         let label = now.and_then(|i| self.sung_label(&self.words.cues[i].lines));
         self.singing = now;
         if let Some(label) = label {
-            // (Its place depends on how wide it is.)
-            self.notch.name = Some(Label { pixels: vec![], ..label });
-            let to = self.pose();
-            self.notch.rename(label, to);
+            self.notch.name = Some(label);
             // The new line appears softly, unless there should be little to draw.
             if !self.light {
-                self.notch.at.see[crate::notch::NAME] = 35.0;
+                self.notch.at.see[crate::notch::NAME] = 65.0;
             }
         }
         self.nudge();

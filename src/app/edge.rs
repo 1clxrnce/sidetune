@@ -2,7 +2,7 @@
 
 use super::*;
 
-use crate::notch::{self, CHANGE, CALM, GROW, Label, Pose, SHRINK, Scene, Shot, Shown};
+use crate::notch::{self, CALM, CHANGE, GROW, Label, Pose, SHRINK, Scene, Shot, Shown};
 
 /// How long the name of a new song stays.
 const TELLING: u32 = 4200;
@@ -45,7 +45,7 @@ impl App {
     /// The notch at rest. Near a corner of the screen, what's too long for it goes to the other
     /// side.
     fn pose_of(&mut self, shown: Shown, swell: bool) -> Pose {
-        let pose = self.below_camera(notch::pose(self.edge, self.scale(), shown, self.parts, swell));
+        let pose = self.below_camera(notch::pose(self.edge, self.scale(), shown, swell));
         if self.edge != Edge::Top {
             return pose;
         }
@@ -72,7 +72,7 @@ impl App {
     fn panel_pose(&mut self) -> Pose {
         let s = self.spots();
         let (x, y) = (self.xy.0 - s.middle.0, self.xy.1 - s.middle.1);
-        let mut pose = notch::pose(self.edge, self.scale(), self.shown(), self.parts, false);
+        let mut pose = notch::pose(self.edge, self.scale(), self.shown(), false);
         pose = self.below_camera(pose);
         pose.body = [x, y, x + s.size.0, y + s.size.1].map(|v| v as f32);
         (pose.round, pose.ear) = (if self.rounded { self.px(CORNER) as f32 } else { 0.0 }, 0.0);
@@ -228,11 +228,10 @@ impl App {
         self.notch.draw(middle, &Scene { edge: self.edge, scale, accent, shades, done, covers }, bars);
     }
 
-    /// The sound bars only move while someone can see them, so not while there are words.
+    /// The sound bars only move while someone can see them.
     fn keep_time(&mut self) {
         self.tell_windows();
-        let seen = self.style == Style::Full && self.parts[notch::BARS] && !matches!(self.shown(), Shown::Words(..));
-        let on = self.tab_on && self.awake && seen && self.song().is_some() && !self.paused && !self.light;
+        let on = self.tab_on && self.awake && self.style == Style::Full && self.song().is_some() && !self.paused && !self.light;
         self.levels.want(on);
         if self.light {
             self.notch.pose_bars();
@@ -265,7 +264,7 @@ impl App {
     /// Shows the name of the song that just began by itself, for a moment.
     pub(super) fn tell_name(&mut self) {
         self.fresh = false;
-        if self.tab_on && !self.open && !self.paused && self.style == Style::Full && self.parts[notch::NAME] {
+        if self.tab_on && !self.open && !self.paused && self.style == Style::Full {
             self.notch.name = self.song().and_then(|s| self.label(&s.title, &s.artist));
             (self.telling, self.saying, self.singing) = (true, false, None);
             unsafe { SetTimer(Some(self.hwnd), TELL, TELLING, None) };
@@ -350,13 +349,8 @@ impl App {
         };
         let h = line * lines.len() as i32;
         let mut c = Canvas::on_screen(w, h).ok()?;
-        let align = match self.edge {
-            Edge::Left => Align::Left,
-            Edge::Top => Align::Center,
-            Edge::Right => Align::Right,
-        };
         for (text, i) in lines.iter().zip(0..) {
-            c.text(text, Rc { x: 0, y: i * line, w, h: line }, font, draw::mix(FAINT, TEXT, 0.6), align);
+            c.text(text, Rc { x: 0, y: i * line, w, h: line }, font, draw::mix(FAINT, TEXT, 0.6), Align::Left);
         }
         Some(Label { w, h, pixels: c.pixels().to_vec() })
     }
@@ -411,19 +405,20 @@ impl App {
 
     // ---- its size, and what's on it ----
 
-    /// Puts one of its parts on it, or takes it off.
-    pub(super) fn turn_part(&mut self, i: usize) {
-        if let Some(on) = self.parts.get_mut(i) {
-            *on = !*on;
-            if i == notch::NAME && self.telling && !self.saying {
-                self.told();
-            }
-        } else {
-            self.set_sings(!self.sings);
+    /// Shows what's sung on it, or doesn't.
+    pub(super) fn turn_lyrics(&mut self) {
+        // Whoever wants to see them wants the full notch, because there's no room on the others.
+        self.set_sings(!self.has_lyrics());
+        if self.sings && self.style != Style::Full {
+            return self.set_style(Style::Full);
         }
         self.nudge();
         self.save();
         self.redraw();
+    }
+
+    pub(super) fn has_lyrics(&self) -> bool {
+        self.sings && self.style == Style::Full
     }
 
     /// How much of it there is.

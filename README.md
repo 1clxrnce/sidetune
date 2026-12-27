@@ -151,9 +151,8 @@ read what it does.
   and fades it away over the last 20 seconds. Even volume raises quiet songs so that you don't have to.
   Crossfade starts the next song while this one fades out, over 3 or 6 seconds.
 - **Notch**: its place, how much of it there is, its size, whether it's glass too, and whether the
-  player stays open. Under **On the notch**, click whatever you don't want to see there: the cover, the
-  bars, the time, or the title of each new song. With **Lyrics** it shows the line being sung, if YouTube
-  Music knows when that is, and only that, in small letters. When nobody sings it's as always.
+  player stays open. With **Lyrics** it shows the line being sung, if YouTube Music knows when that is,
+  in small letters between the cover and the bars. When nobody sings it's as always.
 - **App**: **Check for updates**, start with Windows (or open at login), suggestions, lightweight mode,
   the keyboard shortcuts, and your playlists and liked songs: save them to a file, or add them from one.
 
