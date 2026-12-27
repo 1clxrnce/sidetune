@@ -2,11 +2,11 @@ layer 25 alpha 1 (1673.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (1760.0, 455.0) may post: true
+layer 25 alpha 1 (1902.0, 427.0, 18.0, 166.0)
 layer 25 alpha 1 (1673.0, 0.0, 28.0, 24.0)
-layer 3 alpha 1 (1902.0, 427.0, 18.0, 166.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (300.0, 300.0) may post: true
 at rest: processor % and memory:
 0.0  31M 
-SideTune [19609]: 64-bit    Footprint: 31 MB (4096 bytes per page)
+SideTune [20643]: 64-bit    Footprint: 31 MB (4096 bytes per page)
 look: still running
