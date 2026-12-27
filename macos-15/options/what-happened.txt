@@ -1,1 +1,4 @@
+cover=big
+lyrics=true
+notchlyrics=true
 options: still running

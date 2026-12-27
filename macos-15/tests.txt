@@ -10,8 +10,8 @@
    Compiling bytemuck v1.25.2
    Compiling encoding_rs v0.8.44
    Compiling scopeguard v1.2.0
-   Compiling simdutf8 v0.1.5
    Compiling symphonia-core v0.5.5
+   Compiling simdutf8 v0.1.5
    Compiling block2 v0.6.2
    Compiling dispatch2 v0.3.1
    Compiling objc2-core-foundation v0.3.2
@@ -22,8 +22,8 @@
    Compiling getrandom v0.4.4
    Compiling rustix v1.1.7
    Compiling symphonia-metadata v0.5.5
-   Compiling objc2-foundation v0.3.2
    Compiling errno v0.3.15
+   Compiling objc2-foundation v0.3.2
    Compiling itoa v1.0.19
    Compiling zeroize v1.9.2
    Compiling crc32fast v1.5.6
@@ -40,15 +40,15 @@
    Compiling simd-adler32 v0.3.10
    Compiling fastrand v2.5.0
    Compiling once_cell v1.21.4
-   Compiling native-tls v0.2.18
    Compiling tempfile v3.27.0
+   Compiling pem-rfc7468 v1.0.0
    Compiling serde v1.0.230
    Compiling cpal v0.18.2
    Compiling serde_json v1.0.157
-   Compiling pem-rfc7468 v1.0.0
    Compiling miniz_oxide v0.9.1
    Compiling thiserror v2.0.24
    Compiling http v1.6.0
+   Compiling native-tls v0.2.18
    Compiling security-framework v3.7.0
    Compiling num-bigint v0.4.8
    Compiling symphonia-format-isomp4 v0.5.5
@@ -59,11 +59,10 @@
    Compiling dasp_sample v0.11.0
    Compiling mach2 v0.6.0
    Compiling ureq-proto v0.7.2
-   Compiling anyhow v1.0.105
    Compiling objc2-metal v0.3.2
    Compiling objc2-core-audio v0.3.2
-   Compiling objc2-core-graphics v0.3.2
    Compiling objc2-audio-toolbox v0.3.2
+   Compiling objc2-core-graphics v0.3.2
    Compiling coreaudio-rs v0.14.2
    Compiling objc2-quartz-core v0.3.2
    Compiling objc2-core-text v0.3.2
@@ -72,6 +71,7 @@
    Compiling objc2-core-image v0.3.2
    Compiling objc2-app-kit v0.3.2
    Compiling objc2-av-foundation v0.3.2
+   Compiling anyhow v1.0.105
    Compiling symphonia v0.5.5
    Compiling webpki-root-certs v1.0.12
    Compiling flate2 v1.1.11
@@ -79,23 +79,27 @@
    Compiling der v0.8.3
    Compiling percent-encoding v2.3.2
    Compiling utf8-zero v0.8.1
-   Compiling sidetune v0.14.0 (/Users/runner/work/sidetune/sidetune)
+   Compiling sidetune v0.16.0 (/Users/runner/work/sidetune/sidetune)
    Compiling rodio v0.23.0
    Compiling ureq v3.6.0
    Compiling objc2-image-io v0.3.2
    Compiling objc2-media-player v0.3.2
-    Finished `release` profile [optimized] target(s) in 1m 22s
-     Running unittests src/main.rs (target/release/build/sidetune/de861c078514ffe9/out/sidetune-de861c078514ffe9)
+    Finished `release` profile [optimized] target(s) in 59.30s
+     Running unittests src/main.rs (target/release/build/sidetune/aecd30d2c525ff27/out/sidetune-aecd30d2c525ff27)
 
-running 51 tests
+running 56 tests
+test app::artist::tests::every_name_is_a_link ... ok
 test app::color::tests::a_color_is_kept_as_it_was ... ok
 test app::edge::tests::long_titles_lose_what_was_added ... ok
+test app::lyrics::tests::long_verses_are_broken ... ok
+test app::lyrics::tests::no_word_is_left_over ... ok
+test app::lyrics::tests::the_notch_gets_parts_that_fit ... ok
+test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
 test app::tests::docks_where_it_is_dropped ... ok
 test app::tests::leaves_only_when_the_mouse_is_really_away ... ok
 test app::tests::older_settings_still_say_if_its_glass ... ok
 test app::tests::reads_settings_of_older_versions ... ok
 test draw::tests::a_see_through_picture_looks_the_same_in_front_of_the_dark ... ok
-test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
 test draw::tests::accent_follows_the_cover ... ok
 test draw::tests::colors_come_back_from_their_hue ... ok
 test glass::tests::notices_changes_around_it_but_not_itself ... ok
@@ -109,8 +113,8 @@ test library::tests::a_backup_only_adds ... ok
 test app::color::tests::text_can_be_read_on_every_theme ... ok
 test library::tests::comes_back_as_it_was ... ok
 test library::tests::names_numbers_and_likes ... ok
-test library::tests::reads_files_of_other_versions ... ok
 test library::tests::a_damaged_file_is_kept_and_the_copy_used ... ok
+test library::tests::reads_files_of_other_versions ... ok
 test library::tests::the_latest_change_wins ... ok
 test meter::tests::a_beat_fades ... ok
 test meter::tests::tells_pitches_apart_and_leaves_the_sound_alone ... ok
@@ -119,6 +123,7 @@ test notch::tests::everything_has_its_place ... ok
 test notch::tests::gets_from_every_state_to_every_other ... ok
 test library::tests::what_cant_be_opened_isnt_overwritten ... ok
 test notch::tests::springs_dont_mind_how_often_the_screen_redraws ... ok
+test notch::tests::stays_whole_below_a_camera ... ok
 test queue::tests::a_click_keeps_what_the_user_added ... ok
 test queue::tests::a_repeated_playlist_starts_over ... ok
 test queue::tests::a_song_that_was_coming_anyway_moves_up ... ok
@@ -140,5 +145,5 @@ test voice::tests::never_crackles ... ok
 test notch::tests::its_picture_is_what_windows_wants ... ok
 test glass::tests::text_stays_readable_on_any_glass ... ok
 
-test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 3.07s
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 2.48s
 

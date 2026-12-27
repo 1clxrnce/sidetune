@@ -13,7 +13,7 @@ sound goes to Speakers
     the app plays on: ["Apple Virtual Sound Device"]
 headphones connect
 sound goes to Null Audio Device
-    the app plays on: ["Null Audio Device"]
+    the app is SILENT on: []
     the app plays on: ["Null Audio Device"]
 others, at once
 sound goes to Buds
