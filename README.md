@@ -38,7 +38,7 @@ notch. Point at it and it grows into the player, move away and it shrinks again.
 </table>
 
 <div align="center">
-<img src="assets/readme/pages.webp" alt="The song playing, the search, the queue and the library" width="880">
+<img src="assets/readme/pages.webp" alt="The song playing with a small cover, with a big one, and with its lyrics, then the search, the queue and the library" width="700">
 </div>
 
 ## Get it
