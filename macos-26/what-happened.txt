@@ -6,7 +6,7 @@ screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
 mouse (600.0, 600.0) may post: true
 open: processor % and memory:
 0.5  24M 
-SideTune [2053]: 64-bit    Footprint: 24 MB (16384 bytes per page)
+SideTune [2119]: 64-bit    Footprint: 24 MB (16384 bytes per page)
 used it: still running
 layer 3 alpha 1 (714.0, 152.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
@@ -48,6 +48,6 @@ light=false
 color=cover
 at rest: processor % and memory:
 0.1  24M 
-SideTune [3199]: 64-bit    Footprint: 24 MB (16384 bytes per page)
+SideTune [3455]: 64-bit    Footprint: 24 MB (16384 bytes per page)
 at rest: still running
        1

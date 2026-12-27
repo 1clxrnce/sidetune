@@ -1,5 +1,5 @@
    Compiling sidetune v0.14.0 (/Users/runner/work/sidetune/sidetune)
-    Finished `release` profile [optimized] target(s) in 21.96s
+    Finished `release` profile [optimized] target(s) in 21.25s
      Running unittests src/main.rs (target/release/build/sidetune/de861c078514ffe9/out/sidetune-de861c078514ffe9)
 
 running 51 tests
@@ -22,10 +22,10 @@ test history::tests::keeps_the_latest_songs_once ... ok
 test history::tests::shows_each_artist_once_and_learns_who_they_are ... ok
 test library::tests::a_backup_only_adds ... ok
 test app::color::tests::text_can_be_read_on_every_theme ... ok
-test library::tests::comes_back_as_it_was ... ok
-test library::tests::names_numbers_and_likes ... ok
-test library::tests::reads_files_of_other_versions ... ok
 test library::tests::a_damaged_file_is_kept_and_the_copy_used ... ok
+test library::tests::names_numbers_and_likes ... ok
+test library::tests::comes_back_as_it_was ... ok
+test library::tests::reads_files_of_other_versions ... ok
 test library::tests::the_latest_change_wins ... ok
 test meter::tests::a_beat_fades ... ok
 test meter::tests::tells_pitches_apart_and_leaves_the_sound_alone ... ok
@@ -55,5 +55,5 @@ test voice::tests::never_crackles ... ok
 test notch::tests::its_picture_is_what_windows_wants ... ok
 test glass::tests::text_stays_readable_on_any_glass ... ok
 
-test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 2.46s
+test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 2.47s
 
