@@ -108,11 +108,7 @@ update() {
   app_is=/Applications/SideTune.app
   is() { /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" $app_is/Contents/Info.plist; }
   rm -rf $app_is "$data"; ditto SideTune.app $app_is; mkdir -p "$data"; cp mac/songs/*.json "$data/"; echo "edge=right" > "$data/settings.ini"
-  # The list of checksums, which 0.12.0 doesn't have yet.
-  mkdir -p sums; curl -sL https://github.com/1clxrnce/sidetune/releases/download/v0.12.0/SideTune-Mac.zip -o sums/SideTune-Mac.zip
-  (cd sums && shasum -a 256 SideTune-Mac.zip | tee SHA256SUMS)
-  python3 -m http.server 8765 --bind 127.0.0.1 --directory sums > /dev/null 2>&1 & list=$!
-  sleep 5; echo "before: $(is)"
+  echo "before: $(is)"
   open $app_is; sleep 3; was=$(pgrep -x SideTune); ./hand move p 150 160
   sleep 17; ./hand move p 150 170; shot 60-it-says-so; ./hand windows
   # (The message may have left already. In the options the button stays.)
@@ -122,7 +118,7 @@ update() {
   echo "after: $(is), opened again: $was -> $(pgrep -x SideTune)"
   codesign --verify --strict $app_is && echo "signature fine"
   ls -A /Applications | grep -i sidetune
-  pkill -x SideTune; kill $list; sleep 1; rm -rf $app_is
+  pkill -x SideTune; sleep 1; rm -rf $app_is
 }
 
 # Glass, in front of something bright, and full screens.

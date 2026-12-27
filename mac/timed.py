@@ -45,7 +45,4 @@ change(f"{src}/src/app/mac.rs", "    mac::glaze(glass);\n", "    paint.lap(2);\n
 if len(sys.argv) > 2:
     with open(f"{src}/Cargo.toml", encoding="utf-8", newline="") as f:
         version = re.search(r'^version = "(.*)"', f.read(), re.M)[1]
-    # (Without asking GitHub for the checksum: it only answers a few times an hour, and its own
-    # computers share that.)
-    change(f"{src}/src/update.rs", 'format!("{FILES}/v{version}/{SUMS}")', '{ _ = SUMS; "http://127.0.0.1:8765/SHA256SUMS" }')
     change(f"{src}/Cargo.toml", f'\nversion = "{version}"', f'\nversion = "{sys.argv[2]}"')
