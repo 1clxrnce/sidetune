@@ -1,6 +1,8 @@
 #!/bin/bash
 # Opens SideTune.app with a few songs, uses it, and takes pictures. For GitHub's Macs: it
-# replaces the songs of whoever runs it. With "sharp" it only looks at how it's drawn.
+# replaces the songs of whoever runs it. With "sharp" it only looks at how it's drawn, with
+# "slides" (or a name like it) at how smooth the slides are, and with "update" it lets an old
+# copy in Applications update itself.
 cd "$(dirname "$0")/.."
 out=pictures/$1; mkdir -p $out
 data="$HOME/Library/Application Support/SideTune"
@@ -69,6 +71,48 @@ glassnotch=true"; ./hand move s 600 600; sleep 9; shot 20-notch-at-the-left
   # Opened a second time, as from the Applications folder.
   open SideTune.app; sleep 2; shot 23-opened-again; pgrep -x SideTune | wc -l; quit; pkill -x SideTune
 }
+# The theme colours, by hand.
+colors() {
+  for glass in medium off; do
+    start colors "edge=right
+glass=$glass"
+    ./hand behind 22 & sleep 1.5
+    ./hand move p 150 160; ./hand click p 246 29; sleep .6; ./hand click p 150 203; sleep .6; shot 50-$glass-look
+    ./hand click p 100 119; sleep .6; shot 51-$glass-from-the-cover
+    ./hand click p 44 161; sleep 2.5; shot 52-$glass-pink; grep color= "$data/settings.ini"
+    ./hand click p 202 203; sleep 2.5; shot 53-$glass-purple; grep color= "$data/settings.ini"
+    ./hand move p 100 245; ./hand drag p 130 245; sleep 2.5; shot 54-$glass-own; grep color= "$data/settings.ini"
+    ./hand click p 202 29; sleep 1.5; shot 55-$glass-home
+    end "colours, glass $glass"; quit; wait $!
+  done
+}
+
+# In and out again and again, then up and down a list.
+slides() {
+  start slides "edge=right"
+  for i in 1 2 3 4 5 6; do ./hand move s 400 600; sleep 1.6; ./hand move n 0 0; sleep 1.4; done
+  end "$1"; quit
+  python3 mac/frames.py $out/slides.log
+  sed -i '' '/^frame /d' $out/slides.log
+}
+
+update() {
+  sw_vers
+  app_is=/Applications/SideTune.app
+  is() { /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" $app_is/Contents/Info.plist; }
+  rm -rf $app_is "$data"; ditto SideTune.app $app_is; mkdir -p "$data"; cp mac/songs/*.json "$data/"; echo "edge=right" > "$data/settings.ini"
+  echo "before: $(is)"; curl -s https://api.github.com/rate_limit | grep -A4 '"core"' | tr -d '\n '; echo
+  open $app_is; sleep 3; was=$(pgrep -x SideTune); ./hand move p 150 160
+  sleep 17; ./hand move p 150 170; shot 60-it-says-so; ./hand windows
+  ./hand click p 250 229; sleep .7; shot 61-coming
+  for i in $(seq 60); do [ "$(is 2>/dev/null)" != 0.11.9 ] && break; sleep 1; done
+  sleep 1; shot 62-a-moment-later; sleep 6; ./hand move p 150 160; sleep 1; shot 63-after
+  echo "after: $(is), opened again: $was -> $(pgrep -x SideTune)"
+  codesign --verify --strict $app_is && echo "signature fine"
+  ls -A /Applications | grep -i sidetune
+  pkill -x SideTune; sleep 1; rm -rf $app_is
+}
+
 # Glass, in front of something bright, and full screens.
 behind() {
   ./hand move s 200 300
@@ -86,6 +130,13 @@ glassnotch=true"
   ./hand key 46 ca; sleep 1; echo "after the shortcut the same"; ./hand windows; shot 44-full-shortcut
   sleep 5; echo "afterwards the notch is back"; ./hand windows; shot 45-after-full; end full; quit
 }
-if [ "$1" = glass ]; then behind; elif [ "$1" = sharp ]; then look; else use; fi > $out/what-happened.txt 2>&1
+case "$1" in
+  glass) behind ;;
+  colors) colors ;;
+  sharp) look ;;
+  slides*) slides "$1" ;;
+  update) update ;;
+  *) use ;;
+esac > $out/what-happened.txt 2>&1
 cp ~/Library/Logs/DiagnosticReports/SideTune* $out/ 2>/dev/null
 cat $out/what-happened.txt $out/*.log

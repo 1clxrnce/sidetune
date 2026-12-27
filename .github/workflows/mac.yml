@@ -54,19 +54,35 @@ jobs:
           defaults write com.apple.universalaccess reduceTransparency -bool false || true
           bash mac/try.sh
           bash mac/try.sh glass
+          bash mac/try.sh colors
 
-      # GitHub's Macs have no sharp screen, so this copy draws as if they had one.
+      # GitHub's Macs have no sharp screen, so these copies draw as if they had one. The first is
+      # the last version, to compare the slides with. The other one calls itself an old version,
+      # so that it finds an update.
       - name: Try it with twice as many pixels
         if: ${{ !cancelled() }}
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
         run: |
-          sed -i '' 's/fold(1.0, f64::max)/fold(2.0, f64::max)/' src/mac.rs
-          grep -q 'fold(2.0' src/mac.rs
           here=$(rustc -vV | sed -n 's/^host: //p')
-          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo +stable build --release --locked --target $here
           mv SideTune.app Real.app
+          git fetch -q --depth 1 origin tag v0.12.0
+          git worktree add -q before v0.12.0
+          python3 mac/timed.py before
+          (cd before && CARGO_TARGET_DIR=$PWD/../target cargo +stable build --release --target $here)
+          cp target/$here/release/sidetune before/sidetune
+          bash mac/bundle.sh before/sidetune
+          bash mac/try.sh slides-before
+          git worktree remove --force before
+          python3 mac/timed.py . 0.11.9
+          touch src/main.rs
+          cargo +stable build --release --target $here
           bash mac/bundle.sh target/$here/release/sidetune
+          bash mac/try.sh slides
           bash mac/try.sh sharp
-          git checkout src/mac.rs
+          bash mac/try.sh update
+          git checkout src Cargo.toml Cargo.lock
 
       - name: Keep the pictures
         if: ${{ !cancelled() }}
