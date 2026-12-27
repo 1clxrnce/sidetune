@@ -11,10 +11,13 @@ func windows() -> [(String, CGRect, Int)] {
     }
 }
 
+// The one in the menu bar, on Macs where it's ours. (The notch lies on the menu bar too.)
+func isIcon(_ r: CGRect) -> Bool { r.width < 60 && r.minY < 5 }
+
 func place(_ from: String, _ x: Double, _ y: Double) -> CGPoint {
-    let ours = windows().filter { $0.2 == 3 }.map { $0.1 }
-    let panel = ours.first { $0.width == 300 && $0.height == 430 }
-    let notch = ours.first { $0.width != 300 || $0.height != 430 }
+    let panel = windows().first { $0.2 == 3 && $0.1.width == 300 && $0.1.height == 430 }?.1
+    let notch = windows().first { ($0.2 == 25 && !isIcon($0.1)) || ($0.2 == 3 && $0.1 != panel) }?.1
+    if (from == "p" && panel == nil) || (from == "n" && notch == nil) { print("NOT THERE:", from) }
     switch from {
     case "p": return CGPoint(x: (panel?.minX ?? 0) + x, y: (panel?.minY ?? 0) + y)
     case "n": return CGPoint(x: (notch?.midX ?? 0) + x, y: (notch?.midY ?? 0) + y)
@@ -63,7 +66,7 @@ case "icon":
     // The one in the menu bar. (With anything after it, the right button.)
     // From macOS 26 on they're all the system's own windows, and the newest is the one furthest left.
     var r: CGRect? = nil
-    for w in windows() where w.2 == 25 { r = w.1 }
+    for w in windows() where w.2 == 25 && isIcon(w.1) { r = w.1 }
     if r == nil {
         let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         for w in all {
