@@ -180,4 +180,4 @@ case "$1" in
   *) use ;;
 esac > $out/what-happened.txt 2>&1
 cp ~/Library/Logs/DiagnosticReports/SideTune* $out/ 2>/dev/null
-cat $out/what-happened.txt $out/*.log
+cat $out/what-happened.txt $out/*.log 2>/dev/null || true
