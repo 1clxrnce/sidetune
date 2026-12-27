@@ -1,13 +1,13 @@
 ProductName:		macOS
 ProductVersion:		15.8.3
 BuildVersion:		24H241
+7a8233968a5e17f118a8926cc40d59ae3272b2f8c86144f37cb1ece514a0666e  SideTune-Mac.zip
 before: 0.11.9
-"core":{"limit":60,"remaining":0,"reset":1798350350,"used":60
-mac/try.sh: line 105: ./hand: No such file or directory
-mac/try.sh: line 106: ./hand: No such file or directory
-mac/try.sh: line 106: ./hand: No such file or directory
-mac/try.sh: line 107: ./hand: No such file or directory
-mac/try.sh: line 109: ./hand: No such file or directory
-after: 0.11.9, opened again: 16131 -> 16131
+layer 25 alpha 1 (777.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (714.0, 151.0, 300.0, 430.0)
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
+mouse (864.0, 321.0) may post: true
+after: 0.11.9, opened again: 17872 -> 17872
 signature fine
 SideTune.app
+mac/try.sh: line 102: 17861 Terminated: 15          python3 -m http.server 8765 --bind 127.0.0.1 --directory sums > /dev/null 2>&1
