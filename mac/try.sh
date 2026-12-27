@@ -93,7 +93,14 @@ slides() {
   for i in 1 2 3 4 5 6; do ./hand move s 400 600; sleep 1.6; ./hand move n 0 0; sleep 1.4; done
   end "$1"; quit
   python3 mac/frames.py $out/slides.log
-  sed -i '' '/^frame /d' $out/slides.log
+  # The results of a search, scrolled with two fingers.
+  start scroll "edge=right"; ./hand move p 150 160; ./hand click p 100 29; sleep .5; ./hand type "steve lacy"; ./hand key 36; sleep 5
+  ./hand move p 150 250; sleep .5; shot 70-before
+  echo "from here" >> $out/scroll.log
+  for i in 1 2 3; do ./hand flick >> $out/scroll.log; [ $i = 1 ] && shot 71-after; done
+  end "scroll, $1"; quit
+  python3 mac/frames.py $out/scroll.log scroll
+  cp $out/slides.log $out/slides.txt; sed -i '' -e '/^frame /d' -e '/^paint /d' $out/slides.log; cp $out/scroll.log $out/scroll.txt; rm $out/scroll.log
 }
 
 update() {
@@ -108,7 +115,8 @@ update() {
   sleep 5; echo "before: $(is)"
   open $app_is; sleep 3; was=$(pgrep -x SideTune); ./hand move p 150 160
   sleep 17; ./hand move p 150 170; shot 60-it-says-so; ./hand windows
-  ./hand click p 250 229; sleep .7; shot 61-coming
+  # (The message may have left already. In the options the button stays.)
+  ./hand click p 246 29; sleep .6; shot 60b-options; ./hand click p 150 119; sleep .7; shot 61-coming
   for i in $(seq 60); do [ "$(is 2>/dev/null)" != 0.11.9 ] && break; sleep 1; done
   sleep 1; shot 62-a-moment-later; sleep 6; ./hand move p 150 160; sleep 1; shot 63-after
   echo "after: $(is), opened again: $was -> $(pgrep -x SideTune)"

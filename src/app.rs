@@ -403,6 +403,8 @@ struct Toast {
     offer: Option<Offer>,
     /// How long it stays.
     ms: u32,
+    /// The panel has been closed ever since it came.
+    unseen: bool,
 }
 
 enum Offer {
@@ -1220,7 +1222,9 @@ impl App {
             self.glass_wait = 0;
             self.look_later(GLASS_CALM);
             self.grow();
-            if let Some(t) = &self.toast {
+            // (Only the first time, or it never goes while the panel opens again and again.)
+            if let Some(t) = self.toast.as_mut().filter(|t| t.unseen) {
+                t.unseen = false;
                 unsafe { SetTimer(Some(self.hwnd), TOAST, t.ms, None) };
             }
             self.mention();
@@ -1696,15 +1700,15 @@ impl App {
 
     /// Shows a message for a while.
     fn tell(&mut self, text: String, offer: Option<Offer>) {
-        let ms = if text.contains('\n') { 10_000 } else if offer.is_some() { 6000 } else { 2500 };
-        self.toast = Some(Toast { text, offer, ms });
+        let ms = if text.contains('\n') { 10_000 } else if offer.is_some() { 5000 } else { 2500 };
+        self.toast = Some(Toast { text, offer, ms, unseen: !self.open });
         unsafe { SetTimer(Some(self.hwnd), TOAST, ms, None) };
         self.redraw();
     }
 
     /// The message goes, unless it's about trouble and the panel was closed all the time.
     fn hush(&mut self) {
-        if self.panel_on || self.toast.as_ref().is_none_or(|t| !t.text.contains('\n')) {
+        if self.toast.as_ref().is_none_or(|t| !t.unseen || !t.text.contains('\n')) {
             unsafe { _ = KillTimer(Some(self.hwnd), TOAST) };
             self.toast = None;
             self.redraw();

@@ -116,7 +116,18 @@ struct Icon {
 type Attributes = CFRetained<CFDictionary<CFString, CFType>>;
 type Icons = HashMap<(char, u32), Option<Shared<Icon>>>;
 
+/// A line of text, ready to be drawn, and its measures.
+struct Laid {
+    line: CFRetained<CTLine>,
+    size: [f64; 3],
+}
+
+/// The text, its font, and how much room it has.
+type Said = (String, Face, u32, u64);
+
 thread_local! {
+    /// The lines of text on the panel. Scrolling shows the same ones again and again.
+    static LINES: RefCell<HashMap<Said, Shared<Laid>>> = RefCell::default();
     /// What's needed for a line of text, by font and size.
     static LETTERS: RefCell<HashMap<(Face, u32), Attributes>> = RefCell::default();
     static ICONS: RefCell<Icons> = RefCell::default();
@@ -138,6 +149,26 @@ fn line(s: &str, font: HFONT) -> Option<CFRetained<CTLine>> {
         let s = CFAttributedString::new(None, Some(&CFString::from_str(s)), Some(letters(font).as_opaque()))?;
         Some(CTLine::with_attributed_string(&s))
     }
+}
+
+/// One line of text, cut with "…" when it's longer than `room`.
+fn laid(s: &str, font: HFONT, room: f64) -> Option<Shared<Laid>> {
+    const MANY: usize = 300;
+    let key = (s.to_owned(), font.face, font.size.to_bits(), room.to_bits());
+    if let Some(l) = LINES.with_borrow(|l| l.get(&key).cloned()) {
+        return Some(l);
+    }
+    let whole = line(s, font)?;
+    let fits = measure(&whole)[0] <= room + 0.5;
+    let line = if fits { whole } else { unsafe { whole.truncated_line(room, CTLineTruncationType::End, line("…", font).as_deref()) }? };
+    let laid = Shared::new(Laid { size: measure(&line), line });
+    LINES.with_borrow_mut(|l| {
+        if l.len() >= MANY {
+            l.clear();
+        }
+        l.insert(key, laid.clone());
+    });
+    Some(laid)
 }
 
 /// How wide a line is, and how far it goes above and below where the letters stand. In points.
@@ -240,14 +271,11 @@ impl Canvas {
             }
             return;
         }
-        let (Some(whole), scale) = (line(s, font), font.scale as f64) else { return };
-        let room = r.w as f64 / scale;
-        let fits = measure(&whole)[0] <= room + 0.5;
-        let cut = || unsafe { whole.truncated_line(room, CTLineTruncationType::End, line("…", font).as_deref()) };
-        let Some(line) = (if fits { Some(whole.clone()) } else { cut() }) else { return };
-        let [wide, up, down] = measure(&line);
+        let scale = font.scale as f64;
+        let Some(laid) = laid(s, font, r.w as f64 / scale) else { return };
+        let [wide, up, down] = laid.size;
         let y = r.y as f64 + (r.h as f64 - (up + down) * scale) / 2.0 + up * scale;
-        self.line(&line, at((wide * scale).round() as i32), y.round() as i32, self.clip, scale, color);
+        self.line(&laid.line, at((wide * scale).round() as i32), y.round() as i32, self.clip, scale, color);
     }
 
     /// Text that begins at `at`, and is cut off at the end of `r`.

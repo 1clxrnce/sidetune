@@ -502,7 +502,8 @@ impl Canvas {
         let far = rounded(r, radius);
         self.each(r, |p, x, y| {
             if let Some(&color) = pic.pixels.get((y * pic.size + x) as usize).filter(|_| x < pic.size) {
-                *p = mix(*p, color, (0.5 - far(x, y)).clamp(0.0, 1.0));
+                let solid = 0.5 - far(x, y);
+                *p = if solid >= 1.0 { color } else { mix(*p, color, solid.max(0.0)) };
             }
         });
     }

@@ -114,6 +114,16 @@ case "behind", "full":
     app.run()
 case "scroll":
     CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(a[1])!, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
+case "flick":
+    // Two fingers on a trackpad, down a list and up again.
+    for by in [-1, 1] {
+        for i in 0..<70 {
+            CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(by * (4 + i % 9)), wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
+            usleep(8_000)
+        }
+        print("flick \(Int(Date().timeIntervalSince1970 * 1e6)) 0")
+        usleep(700_000)
+    }
 case "type":
     for c in a[1].utf16 {
         for down in [true, false] {

@@ -40,13 +40,31 @@ fn show() {
     if TYPING_AT.replace(typing) != typing {
         unsafe { _ = SetWindowPos(EDIT, None, typing.x, typing.y, typing.w, typing.h, SWP_NOACTIVATE | SWP_NOZORDER) };
     }
+    // A trackpad tells of more movements than the screen can show. So what changed is painted at
+    // once if nothing was for a moment, and otherwise with the screen's next frame.
+    let due = IN_FRAME.get() || PAINTED.get().is_none_or(|p| p.elapsed() > Duration::from_millis(14));
+    let mut waits = false;
     if on && mac::stale(false) {
-        with(|a| {
-            paint_now(a);
-            a.fetch_covers();
-        });
+        if due {
+            PAINTED.set(Some(Instant::now()));
+            with(|a| {
+                paint_now(a);
+                a.fetch_covers();
+            });
+        } else {
+            mac::stale(true);
+            waits = true;
+        }
     }
-    let was = MOVING.replace(busy);
+    // The frames go on for a moment: a finger rarely moves only once.
+    let was = MOVING.get();
+    if busy || waits {
+        IDLE.set(0);
+    } else if IN_FRAME.get() {
+        IDLE.set(IDLE.get() + 1);
+    }
+    let busy = busy || waits || was && IDLE.get() < 12;
+    MOVING.set(busy);
     unsafe {
         if busy && !was {
             // As often as the screen shows something new. The timer goes on if that ever stops,
@@ -87,12 +105,26 @@ thread_local! {
     static FIELD: Cell<u32> = const { Cell::new(0) };
     /// Where the search box is on the panel.
     static TYPING_AT: Cell<Rc> = const { Cell::new(Rc { x: 0, y: 0, w: 0, h: 0 }) };
+    /// The frames are being asked for, and how many had nothing to do since the last that did.
     static MOVING: Cell<bool> = const { Cell::new(false) };
+    static IDLE: Cell<u32> = const { Cell::new(0) };
+    /// This is one of them.
+    static IN_FRAME: Cell<bool> = const { Cell::new(false) };
+    /// When the panel was painted last.
+    static PAINTED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// What's left of a movement on the trackpad that was smaller than a pixel.
+    static SLIPPED: Cell<f32> = const { Cell::new(0.0) };
     static LINK: Cell<Option<Retained<CADisplayLink>>> = const { Cell::new(None) };
     static HELPER: OnceCell<Retained<Helper>> = const { OnceCell::new() };
 }
 
 fn ring(id: usize) {
+    IN_FRAME.set(id == FRAMES);
+    rang(id);
+    IN_FRAME.set(false);
+}
+
+fn rang(id: usize) {
     enter(|a| match id {
         FRAMES => a.step(),
         // The notch's window has become smaller, perhaps without the mouse.
@@ -445,6 +477,9 @@ define_class!(
             let rolls = e.momentumPhase() != NSEventPhase::None;
             if by != 0.0 {
                 on_panel(|a, x, y| {
+                    if fine && a.pushed(x, y, by) {
+                        return;
+                    }
                     if !rolls || !a.on_song() {
                         a.wheel(x, y, if fine { by / (2 * ROW) as f32 } else { by });
                     }
@@ -471,6 +506,21 @@ fn on_panel<R>(f: impl FnOnce(&mut App, i32, i32) -> R) -> Option<R> {
         let (x, y) = (p.x - a.xy.0, p.y - a.xy.1);
         f(a, x, y)
     })
+}
+
+impl App {
+    /// Two fingers have moved this far on the trackpad: the list goes along with them, without
+    /// the softness that the steps of a wheel need. False if there's no list there.
+    fn pushed(&mut self, x: i32, y: i32, by: f32) -> bool {
+        if self.on_song() || self.on_options() || !self.list_area().has(x, y) {
+            return false;
+        }
+        self.menu = None;
+        let to = self.scroll_to + SLIPPED.get() - by * mac::density() as f32;
+        SLIPPED.set(to - to.round());
+        self.roll(to, true);
+        true
+    }
 }
 
 /// The mouse isn't on anything any more.
