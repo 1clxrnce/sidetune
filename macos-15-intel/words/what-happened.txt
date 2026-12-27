@@ -9,7 +9,7 @@ screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (400.0, 700.0) may post: true
 words, top: still running
 layer 25 alpha 1 (0.0, 470.0, 345.0, 80.0)
-layer 25 alpha 1 (1673.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (1640.0, 0.0, 28.0, 24.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (400.0, 700.0) may post: true
 words, left: still running
