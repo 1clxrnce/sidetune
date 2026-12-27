@@ -1,11 +1,10 @@
-   Compiling sidetune v0.13.1 (/Users/runner/work/sidetune/sidetune)
-    Finished `release` profile [optimized] target(s) in 37.02s
-     Running unittests src/main.rs (target/release/build/sidetune/3e42ccceb2952765/out/sidetune-3e42ccceb2952765)
+   Compiling sidetune v0.14.0 (/Users/runner/work/sidetune/sidetune)
+    Finished `release` profile [optimized] target(s) in 21.96s
+     Running unittests src/main.rs (target/release/build/sidetune/de861c078514ffe9/out/sidetune-de861c078514ffe9)
 
 running 51 tests
-test app::color::tests::a_color_is_kept_as_it_was ... ok
 test app::edge::tests::long_titles_lose_what_was_added ... ok
-test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
+test app::color::tests::a_color_is_kept_as_it_was ... ok
 test app::tests::docks_where_it_is_dropped ... ok
 test app::tests::leaves_only_when_the_mouse_is_really_away ... ok
 test app::tests::older_settings_still_say_if_its_glass ... ok
@@ -13,6 +12,7 @@ test app::tests::reads_settings_of_older_versions ... ok
 test draw::tests::a_see_through_picture_looks_the_same_in_front_of_the_dark ... ok
 test draw::tests::accent_follows_the_cover ... ok
 test draw::tests::colors_come_back_from_their_hue ... ok
+test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
 test glass::tests::notices_changes_around_it_but_not_itself ... ok
 test glass::tests::shows_what_is_behind_it ... ok
 test draw::tests::text_stays_readable_on_any_cover ... ok
@@ -55,5 +55,5 @@ test voice::tests::never_crackles ... ok
 test notch::tests::its_picture_is_what_windows_wants ... ok
 test glass::tests::text_stays_readable_on_any_glass ... ok
 
-test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 3.45s
+test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 2.46s
 

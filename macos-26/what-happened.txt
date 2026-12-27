@@ -5,8 +5,8 @@ layer 3 alpha 1 (714.0, 152.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
 mouse (600.0, 600.0) may post: true
 open: processor % and memory:
-0.8  24M 
-SideTune [3018]: 64-bit    Footprint: 24 MB (16384 bytes per page)
+0.5  24M 
+SideTune [2053]: 64-bit    Footprint: 24 MB (16384 bytes per page)
 used it: still running
 layer 3 alpha 1 (714.0, 152.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
@@ -24,10 +24,10 @@ volume=0.70
 "liked":[{"id":"1E2ihUl6ed4","title":"Bad Habit","artist":"Steve Lacy
 layer 3 alpha 1 (330.0, 40.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (783.0, 15.0) may post: true
+mouse (775.0, 15.0) may post: true
 layer 3 alpha 1 (397.0, 30.0, 166.0, 18.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (783.0, 15.0) may post: true
+mouse (775.0, 15.0) may post: true
 after Quit, this should say gone: GONE
 x=330
 y=40
@@ -47,7 +47,7 @@ smooth=0
 light=false
 color=cover
 at rest: processor % and memory:
-0.1  25M
-SideTune [4446]: 64-bit    Footprint: 25 MB (16384 bytes per page)
+0.1  24M 
+SideTune [3199]: 64-bit    Footprint: 24 MB (16384 bytes per page)
 at rest: still running
        1
