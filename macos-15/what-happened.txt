@@ -1,61 +1,61 @@
 ProductName:		macOS
 ProductVersion:		15.8.3
 BuildVersion:		24H241
-mac/try.sh: line 30: ./hand: No such file or directory
 mac/try.sh: line 32: ./hand: No such file or directory
-mac/try.sh: line 33: ./hand: No such file or directory
-open: processor % and memory:
-0.8  20M 
-SideTune [4945]: 64-bit    Footprint: 20 MB (16384 bytes per page)
+mac/try.sh: line 34: ./hand: No such file or directory
 mac/try.sh: line 35: ./hand: No such file or directory
-mac/try.sh: line 36: ./hand: No such file or directory
+open: processor % and memory:
+0.8  18M-
+SideTune [5630]: 64-bit    Footprint: 18 MB (16384 bytes per page)
 mac/try.sh: line 37: ./hand: No such file or directory
 mac/try.sh: line 38: ./hand: No such file or directory
-mac/try.sh: line 38: ./hand: No such file or directory
-mac/try.sh: line 39: ./hand: No such file or directory
 mac/try.sh: line 39: ./hand: No such file or directory
 mac/try.sh: line 40: ./hand: No such file or directory
 mac/try.sh: line 40: ./hand: No such file or directory
-mac/try.sh: line 40: ./hand: No such file or directory
-mac/try.sh: line 40: ./hand: No such file or directory
-mac/try.sh: line 41: ./hand: No such file or directory
 mac/try.sh: line 41: ./hand: No such file or directory
 mac/try.sh: line 41: ./hand: No such file or directory
 mac/try.sh: line 42: ./hand: No such file or directory
 mac/try.sh: line 42: ./hand: No such file or directory
 mac/try.sh: line 42: ./hand: No such file or directory
-used it: still running
+mac/try.sh: line 42: ./hand: No such file or directory
+mac/try.sh: line 43: ./hand: No such file or directory
+mac/try.sh: line 43: ./hand: No such file or directory
+mac/try.sh: line 43: ./hand: No such file or directory
 mac/try.sh: line 44: ./hand: No such file or directory
+mac/try.sh: line 44: ./hand: No such file or directory
+mac/try.sh: line 44: ./hand: No such file or directory
+used it: still running
+mac/try.sh: line 46: ./hand: No such file or directory
 IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
-mac/try.sh: line 47: ./hand: No such file or directory
-mac/try.sh: line 47: ./hand: No such file or directory
-mac/try.sh: line 48: ./hand: No such file or directory
-mac/try.sh: line 48: ./hand: No such file or directory
 mac/try.sh: line 49: ./hand: No such file or directory
 mac/try.sh: line 49: ./hand: No such file or directory
+mac/try.sh: line 50: ./hand: No such file or directory
 mac/try.sh: line 50: ./hand: No such file or directory
 mac/try.sh: line 51: ./hand: No such file or directory
 mac/try.sh: line 51: ./hand: No such file or directory
 mac/try.sh: line 52: ./hand: No such file or directory
 mac/try.sh: line 53: ./hand: No such file or directory
+mac/try.sh: line 53: ./hand: No such file or directory
 mac/try.sh: line 54: ./hand: No such file or directory
+mac/try.sh: line 55: ./hand: No such file or directory
+mac/try.sh: line 56: ./hand: No such file or directory
 moved it: still running
 volume and like, before and after the shortcuts:
-mac/try.sh: line 57: ./hand: No such file or directory
-mac/try.sh: line 57: ./hand: No such file or directory
-mac/try.sh: line 57: ./hand: No such file or directory
-mac/try.sh: line 60: ./hand: No such file or directory
-mac/try.sh: line 60: ./hand: No such file or directory
-mac/try.sh: line 60: ./hand: No such file or directory
-mac/try.sh: line 60: ./hand: No such file or directory
-mac/try.sh: line 61: ./hand: No such file or directory
+mac/try.sh: line 59: ./hand: No such file or directory
+mac/try.sh: line 59: ./hand: No such file or directory
+mac/try.sh: line 59: ./hand: No such file or directory
+mac/try.sh: line 62: ./hand: No such file or directory
+mac/try.sh: line 62: ./hand: No such file or directory
+mac/try.sh: line 62: ./hand: No such file or directory
+mac/try.sh: line 62: ./hand: No such file or directory
 mac/try.sh: line 63: ./hand: No such file or directory
-mac/try.sh: line 63: ./hand: No such file or directory
+mac/try.sh: line 65: ./hand: No such file or directory
+mac/try.sh: line 65: ./hand: No such file or directory
 after Quit, this should say gone: still running
 edge=right
-mac/try.sh: line 67: ./hand: No such file or directory
+mac/try.sh: line 69: ./hand: No such file or directory
 at rest: processor % and memory:
-0.1  19M
-SideTune [6256]: 64-bit    Footprint: 19 MB (16384 bytes per page)
+0.1  22M 
+SideTune [6836]: 64-bit    Footprint: 22 MB (16384 bytes per page)
 at rest: still running
        1

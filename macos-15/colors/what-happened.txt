@@ -1,0 +1,22 @@
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 81: ./hand: No such file or directory
+mac/try.sh: line 82: ./hand: No such file or directory
+mac/try.sh: line 83: ./hand: No such file or directory
+mac/try.sh: line 84: ./hand: No such file or directory
+mac/try.sh: line 84: ./hand: No such file or directory
+mac/try.sh: line 85: ./hand: No such file or directory
+colours, glass medium: still running
+mac/try.sh: line 79: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 80: ./hand: No such file or directory
+mac/try.sh: line 81: ./hand: No such file or directory
+mac/try.sh: line 82: ./hand: No such file or directory
+mac/try.sh: line 83: ./hand: No such file or directory
+mac/try.sh: line 84: ./hand: No such file or directory
+mac/try.sh: line 84: ./hand: No such file or directory
+mac/try.sh: line 85: ./hand: No such file or directory
+colours, glass off: still running

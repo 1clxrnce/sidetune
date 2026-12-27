@@ -1,0 +1,13 @@
+ProductName:		macOS
+ProductVersion:		15.8.3
+BuildVersion:		24H241
+before: 0.11.9
+"core":{"limit":60,"remaining":0,"reset":1798350350,"used":60
+mac/try.sh: line 105: ./hand: No such file or directory
+mac/try.sh: line 106: ./hand: No such file or directory
+mac/try.sh: line 106: ./hand: No such file or directory
+mac/try.sh: line 107: ./hand: No such file or directory
+mac/try.sh: line 109: ./hand: No such file or directory
+after: 0.11.9, opened again: 16131 -> 16131
+signature fine
+SideTune.app
