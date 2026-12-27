@@ -1,1 +1,3 @@
+cover=big
+lyrics=true
 options: still running

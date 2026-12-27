@@ -1,4 +1,14 @@
+color=ff8ac2
+color=c698ff
+color=87ffc4
+color=cover
 glass=medium
+color=cover
 colours, glass medium: still running
-glass=off
+color=ff8ac2
+color=c698ff
+color=87ffc4
+color=cover
+glass=medium
+color=cover
 colours, glass off: still running

@@ -1,0 +1,37 @@
+15.8.3
+* Null Audio Device - 44100.0 Hz, buffers of 14.0 to 4096.0
+made Speakers
+at 48000 Hz
+made Pods
+at 24000 Hz: FAILED 1852797029
+made Buds
+at 44100 Hz
+sound goes to Speakers
+  Null Audio Device - 44100.0 Hz, buffers of 14.0 to 4096.0
+  Buds - 44100.0 Hz, buffers of 14.0 to 4096.0
+  Pods - 44100.0 Hz, buffers of 14.0 to 4096.0
+* Speakers - 44100.0 Hz, buffers of 14.0 to 4096.0
+    the app plays on: ["Null Audio Device"]
+headphones connect
+sound goes to Pods
+    the app plays on: ["Null Audio Device"]
+    the app plays on: ["Null Audio Device"]
+others, at once
+sound goes to Buds
+sound goes to Pods
+sound goes to Buds
+    the app plays on: ["Null Audio Device"]
+they go back in their case
+Buds is gone
+sound goes to Speakers
+    the app plays on: ["Null Audio Device"]
+paused, then headphones, then play
+sound goes to Pods
+    the app plays on: ["Null Audio Device"]
+paused for long
+    the app is SILENT on: []
+sound goes to Speakers
+    the app plays on: ["Null Audio Device"]
+sound: still running
+Speakers is gone
+Pods is gone
