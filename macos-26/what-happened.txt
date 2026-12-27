@@ -5,35 +5,33 @@ layer 3 alpha 1 (714.0, 152.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
 mouse (600.0, 600.0) may post: true
 open: processor % and memory:
-0.6  24M 
-SideTune [2351]: 64-bit    Footprint: 24 MB (16384 bytes per page)
+1.1  24M+
+SideTune [2904]: 64-bit    Footprint: 24 MB (16384 bytes per page)
 used it: still running
-layer 3 alpha 1 (714.0, 152.0, 300.0, 430.0)
+layer 25 alpha 1 (1006.0, 284.0, 18.0, 166.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (1015.0, 367.0) may post: true
-layer 3 alpha 1 (330.0, 40.0, 300.0, 430.0)
+mouse (0.0, 0.0) may post: true
+layer 25 alpha 1 (1006.0, 284.0, 18.0, 166.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
 mouse (480.0, 60.0) may post: true
-layer 3 alpha 1 (397.0, 30.0, 166.0, 18.0)
+layer 25 alpha 1 (1006.0, 284.0, 18.0, 166.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
 mouse (200.0, 600.0) may post: true
 moved it: still running
 volume and like, before and after the shortcuts:
-volume=0.70
-volume=0.70
 "liked":[{"id":"1E2ihUl6ed4","title":"Bad Habit","artist":"Steve Lacy
-layer 3 alpha 1 (330.0, 40.0, 300.0, 430.0)
+layer 3 alpha 1 (714.0, 152.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (775.0, 15.0) may post: true
-layer 3 alpha 1 (397.0, 30.0, 166.0, 18.0)
+mouse (1015.0, 367.0) may post: true
+layer 3 alpha 1 (714.0, 152.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
-mouse (775.0, 15.0) may post: true
+mouse (783.0, 15.0) may post: true
 after Quit, this should say gone: GONE
-x=330
-y=40
-edge=top
+x=714
+y=152
+edge=right
 top=152
-left=330
+left=362
 notch=1.25
 style=full
 glass=medium
@@ -48,8 +46,9 @@ light=false
 color=cover
 cover=small
 lyrics=false
+notchlyrics=false
 at rest: processor % and memory:
-0.1  25M 
-SideTune [3651]: 64-bit    Footprint: 25 MB (16384 bytes per page)
+0.4  25M
+SideTune [4494]: 64-bit    Footprint: 25 MB (16384 bytes per page)
 at rest: still running
        1
