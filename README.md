@@ -149,8 +149,9 @@ The options are a short list, and each line opens a small page:
   another of the ten colours, or slide to any other one. Or leave it on the album cover's colours.
 - **Notch**: its place, how much of it there is, its size, and whether it's glass too.
 - **General**: keep the player open, start with Windows (or open at login), suggestions, and lightweight mode.
-  Under "More options": check for updates, save your playlists and liked songs to a file, add them from one, and
+  Under "More options": save your playlists and liked songs to a file, add them from one, and
   the keyboard shortcuts.
+- **Check for updates**: looks for a newer version. When there is one, its **Update** button is here.
 
 After a shortcut, the notch shows for a moment what it did.
 
@@ -221,7 +222,7 @@ update. It never updates by itself.
 
 Click **Update** and it downloads the new version, checks that it's exactly what was published here,
 takes its place, and opens again. If anything goes wrong, you keep the version you have. To look for
-yourself, click ⋯, then General, then "More options".
+yourself, click ⋯, then "Check for updates".
 
 </details>
 

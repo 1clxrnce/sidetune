@@ -77,16 +77,14 @@ impl App {
         use Opt::*;
         let Page::Options(group) = self.page else { return &[] };
         match group {
-            // (On the first page only if there's something to do.)
-            None if self.renewable() => &[Update, More(Group::Sleep), More(Group::Sound), More(Group::Look), More(Group::Notch), More(Group::General)],
-            None => &[More(Group::Sleep), More(Group::Sound), More(Group::Look), More(Group::Notch), More(Group::General)],
+            None => &[More(Group::Sleep), More(Group::Sound), More(Group::Look), More(Group::Notch), More(Group::General), Update],
             Some(Group::Sleep) => &[Nap(0), Nap(1), Nap(2), Nap(3), Nap(4)],
             Some(Group::Sound) => &[Even, Smooth],
             Some(Group::Look) => &[More(Group::Color), Glass(Some(Strength::Clear)), Glass(Some(Strength::Medium)), Glass(Some(Strength::Frosted)), Glass(None)],
             Some(Group::Color) => &[Cover, Swatches(0), Swatches(1), Hue],
             Some(Group::Notch) => &[Edge, Style, Size, GlassNotch],
             Some(Group::General) => &[Pin, Autostart, Suggest, Light, More(Group::More)],
-            Some(Group::More) => &[Update, SaveLists, LoadLists, Keys],
+            Some(Group::More) => &[SaveLists, LoadLists, Keys],
         }
     }
 

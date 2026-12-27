@@ -116,7 +116,7 @@ update() {
   open $app_is; sleep 3; was=$(pgrep -x SideTune); ./hand move p 150 160
   sleep 17; ./hand move p 150 170; shot 60-it-says-so; ./hand windows
   # (The message may have left already. In the options the button stays.)
-  ./hand click p 246 29; sleep .6; shot 60b-options; ./hand click p 150 119; sleep .7; shot 61-coming
+  ./hand click p 246 29; sleep .6; shot 60b-options; ./hand click p 150 329; sleep .7; shot 61-coming
   for i in $(seq 60); do [ "$(is 2>/dev/null)" != 0.11.9 ] && break; sleep 1; done
   sleep 1; shot 62-a-moment-later; sleep 6; ./hand move p 150 160; sleep 1; shot 63-after
   echo "after: $(is), opened again: $was -> $(pgrep -x SideTune)"
