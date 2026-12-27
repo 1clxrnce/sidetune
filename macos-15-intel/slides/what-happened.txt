@@ -1,0 +1,4 @@
+slides: still running
+13 slides, 17 frames each
+drawing a frame: usually 6.4 ms, 95% under 20.8, longest 24.5
+from one to the next: usually 30.3 ms, 95% under 61.2, longest 117.4, over 25 ms: 63%

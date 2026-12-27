@@ -1,0 +1,8 @@
+color=ff8ac2
+color=c698ff
+color=87ffc4
+colours, glass medium: still running
+color=ff8ac2
+color=c698ff
+color=87ffc4
+colours, glass off: still running
