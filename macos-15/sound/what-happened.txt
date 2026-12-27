@@ -1,0 +1,35 @@
+15.8.3
+  Apple Virtual Sound Device - 48000.0 Hz, buffers of 15.0 to 4096.0
+* Null Audio Device - 44100.0 Hz, buffers of 14.0 to 4096.0
+made Speakers
+at 48000 Hz
+made Buds
+at 44100 Hz: FAILED 2003329396
+sound goes to Speakers
+  Apple Virtual Sound Device - 48000.0 Hz, buffers of 15.0 to 4096.0
+  Null Audio Device - 44100.0 Hz, buffers of 14.0 to 4096.0
+  Buds - 48000.0 Hz, buffers of 15.0 to 4096.0
+* Speakers - 48000.0 Hz, buffers of 15.0 to 4096.0
+    the app plays on: ["Apple Virtual Sound Device"]
+headphones connect
+sound goes to Null Audio Device
+    the app plays on: ["Null Audio Device"]
+    the app plays on: ["Null Audio Device"]
+others, at once
+sound goes to Buds
+sound goes to Null Audio Device
+sound goes to Buds
+    the app plays on: ["Apple Virtual Sound Device"]
+they go back in their case
+Buds is gone
+sound goes to Speakers
+    the app plays on: ["Apple Virtual Sound Device"]
+paused, then headphones, then play
+sound goes to Null Audio Device
+    the app plays on: ["Null Audio Device"]
+paused for long
+    the app is SILENT on: []
+sound goes to Speakers
+    the app plays on: ["Apple Virtual Sound Device"]
+sound: still running
+Speakers is gone
