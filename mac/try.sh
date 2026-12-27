@@ -116,6 +116,8 @@ options() {
   # The big cover, and the words.
   ./hand click p 246 29; sleep .5; ./hand click p 74 73; sleep .4; ./hand click p 256 117; sleep 2; shot 86-big-chosen
   ./hand click p 246 29; sleep .8; shot 87-big; ./hand click p 186 408; sleep 5; shot 88-words
+  # The words on the notch, while the player is away.
+  ./hand click p 246 29; sleep .5; ./hand click p 198 73; sleep .4; ./hand click p 150 269; sleep .4; shot 89-notch-lyrics; ./hand move n 0 0; sleep 6; shot 90-notch-words; sleep 4; shot 91-notch-words
   grep -e cover= -e lyrics= "$data/settings.ini"; end "options"; quit
 }
 

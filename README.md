@@ -28,7 +28,7 @@ notch. Point at it and it grows into the player, move away and it shrinks again.
 <table>
 <tr><td>🔎&nbsp;<b>Finds&nbsp;anything</b></td><td>Songs, artists, albums and playlists from YouTube Music, with suggestions while you type</td></tr>
 <tr><td>🎨&nbsp;<b>Wears&nbsp;your&nbsp;music</b></td><td>The player is made of glass, and takes the colours of the album cover, or a colour you pick</td></tr>
-<tr><td>🎤&nbsp;<b>Sings&nbsp;along</b></td><td>Lyrics that follow the song, if YouTube Music has them. Click a line to go there</td></tr>
+<tr><td>🎤&nbsp;<b>Sings&nbsp;along</b></td><td>Lyrics that follow the song, if YouTube Music has them. Read them on the player, or right on the notch</td></tr>
 <tr><td>📌&nbsp;<b>Goes&nbsp;where&nbsp;you&nbsp;want</b></td><td>Drag it to the left, the top or the right, anywhere along the edge, on any screen</td></tr>
 <tr><td>❤️&nbsp;<b>Keeps&nbsp;your&nbsp;music</b></td><td>Liked songs, playlists and a queue, all on your computer. No account to make</td></tr>
 <tr><td>🎚️&nbsp;<b>Sounds&nbsp;even</b></td><td>Quiet songs are raised to match the others, and songs can fade into each other</td></tr>
@@ -151,7 +151,8 @@ read what it does.
   and fades it away over the last 20 seconds. Even volume raises quiet songs so that you don't have to.
   Crossfade starts the next song while this one fades out, over 3 or 6 seconds.
 - **Notch**: its place, how much of it there is, its size, whether it's glass too, and whether the
-  player stays open.
+  player stays open. With **Lyrics** the notch shows the line being sung, if YouTube Music knows when
+  that is. It's as small as always when nobody sings, and while the music is paused.
 - **App**: **Check for updates**, start with Windows (or open at login), suggestions, lightweight mode,
   the keyboard shortcuts, and your playlists and liked songs: save them to a file, or add them from one.
 

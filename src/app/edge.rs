@@ -28,7 +28,7 @@ impl App {
             Style::Off => return Shown::Gone,
         }
         match &self.notch.name {
-            Some(name) if self.telling && (self.saying || self.song().is_some() && !self.paused) => Shown::Name(name.w),
+            Some(name) if self.telling && self.saying || (self.telling || self.singing.is_some()) && self.song().is_some() && !self.paused => Shown::Name(name.w),
             _ if self.song().is_none() => Shown::Idle,
             _ if self.paused => Shown::Still,
             _ => Shown::Playing,
@@ -75,7 +75,7 @@ impl App {
     }
 
     /// Where the mouse calls the panel. That's not on a name, which may have come out under a
-    /// mouse that was already there, nor on the shadow it has on its way to the panel.
+    /// mouse that was already there, nor on the words, nor on the shadow it has on its way to the panel.
     pub(super) fn notch_zone(&mut self) -> Rc {
         let shown = if let Shown::Name(_) = self.shown() { Shown::Playing } else { self.shown() };
         let pose = if self.lingers() { self.notch.at } else { self.pose_of(shown, true) };
@@ -249,7 +249,7 @@ impl App {
         self.fresh = false;
         if self.tab_on && !self.open && !self.paused && self.style == Style::Full {
             self.notch.name = self.song().and_then(|s| self.label(&s.title, &s.artist));
-            (self.telling, self.saying) = (true, false);
+            (self.telling, self.saying, self.singing) = (true, false, None);
             unsafe { SetTimer(Some(self.hwnd), TELL, TELLING, None) };
             self.nudge();
         }
@@ -258,6 +258,7 @@ impl App {
     pub(super) fn told(&mut self) {
         unsafe { _ = KillTimer(Some(self.hwnd), TELL) };
         (self.telling, self.saying) = (false, false);
+        self.follow_words(false);
         self.nudge();
     }
 
@@ -270,7 +271,7 @@ impl App {
             self.notch.still();
         }
         self.notch.name = what;
-        (self.telling, self.saying) = (true, true);
+        (self.telling, self.saying, self.singing) = (true, true, None);
         unsafe { SetTimer(Some(self.hwnd), TELL, SAYING, None) };
         self.nudge();
     }
@@ -320,6 +321,18 @@ impl App {
         };
         let pixels = c.pixels().chunks_exact(room as usize).flat_map(|line| line[..w as usize].to_vec()).collect();
         Some(Label { w, h, pixels })
+    }
+
+    /// What's sung now, with its lines in the middle of a picture that's this wide.
+    pub(super) fn sung_label(&self, lines: &[String], w: i32) -> Option<Label> {
+        let h = notch::name_room(self.edge, self.scale()).1;
+        let mut c = Canvas::on_screen(w, h).ok()?;
+        let line = if self.edge == Edge::Top { h } else { h / 2 };
+        let (top, align) = ((h - line * lines.len() as i32) / 2, if self.edge == Edge::Top { Align::Center } else { Align::Left });
+        for (text, i) in lines.iter().zip(0..) {
+            c.text(text, Rc { x: 0, y: top + i * line, w, h: line }, self.notch_fonts.bold, TEXT, align);
+        }
+        Some(Label { w, h, pixels: c.pixels().to_vec() })
     }
 
     // ---- glass ----

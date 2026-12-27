@@ -742,6 +742,9 @@ struct App {
     /// The song's words are shown instead of the cover.
     wants_words: bool,
     words: lyrics::Words,
+    /// The notch shows what's sung, and which part of the words that is right now.
+    sings: bool,
+    singing: Option<usize>,
     /// Where the artists' names are under the song's title: from where, and how wide.
     by_spots: RefCell<Vec<(Hit, i32, i32)>>,
 
@@ -1317,6 +1320,7 @@ impl App {
             }
         }
         self.glide = None;
+        self.follow_words(false);
         self.grow();
     }
 
@@ -2873,7 +2877,7 @@ impl App {
         let glass = if self.wants_glass { Strength::NAMES[self.strength as usize] } else { "off" };
         if let Some(p) = settings_path() {
             let color = self.theme.map_or("cover".into(), |c| format!("{c:06x}"));
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ncolor={color}\ncover={}\nlyrics={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, if self.large_art { "big" } else { "small" }, self.wants_words);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ncolor={color}\ncover={}\nlyrics={}\nnotchlyrics={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, if self.large_art { "big" } else { "small" }, self.wants_words, self.sings);
             _ = std::fs::write(p, s);
         }
     }
@@ -3087,6 +3091,8 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         large_art: setting::<String>(saved, "cover").is_some_and(|c| c == "big"),
         wants_words: setting(saved, "lyrics").unwrap_or(false),
         words: lyrics::Words::default(),
+        sings: setting(saved, "notchlyrics").unwrap_or(false),
+        singing: None,
         by_spots: RefCell::default(),
         searching: false,
         note: None,

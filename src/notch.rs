@@ -25,7 +25,7 @@ pub enum Shown {
     /// A song that isn't playing.
     Still,
     Playing,
-    /// The name of a song that just began, and how wide that is.
+    /// The name of a song that just began, or the words that are sung, and how wide that is.
     Name(i32),
     /// Only a thin line, whatever plays.
     Little,
@@ -125,6 +125,11 @@ pub fn cover_sizes(scale: f32) -> [i32; 2] {
 pub fn name_room(edge: Edge, scale: f32) -> (i32, i32) {
     let (w, h) = if edge == Edge::Top { (220.0, 20.0) } else { (170.0, 36.0) };
     ((w * scale).round() as i32, (h * scale).round() as i32)
+}
+
+/// How wide a line of a song's words may be.
+pub fn words_room(edge: Edge, scale: f32) -> i32 {
+    (if edge == Edge::Top { 250.0 } else { 180.0 } * scale).round() as i32
 }
 
 /// Where everything is while the panel is away. With `swell` the mouse is on it.
@@ -773,8 +778,8 @@ mod tests {
     }
 
     /// Everything it can show, with a short name and the longest.
-    fn all(edge: Edge, scale: f32) -> [Shown; 5] {
-        [Shown::Idle, Shown::Still, Shown::Playing, Shown::Name((30.0 * scale) as i32), Shown::Name(name_room(edge, scale).0)]
+    fn all(edge: Edge, scale: f32) -> [Shown; 6] {
+        [Shown::Idle, Shown::Still, Shown::Playing, Shown::Name((30.0 * scale) as i32), Shown::Name(name_room(edge, scale).0), Shown::Name(words_room(edge, scale))]
     }
 
     /// The open panel: 300 by 430 pixels, 10 from the edge.

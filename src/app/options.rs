@@ -44,6 +44,8 @@ pub(super) enum Opt {
     Style,
     Size,
     GlassNotch,
+    /// What's sung, on the notch.
+    Sings,
     Pin,
     /// A newer version, or looking for one.
     Update,
@@ -83,7 +85,7 @@ impl App {
         match group {
             Group::Look => &[Design, Head(GLASS), Glass, Cover, Swatches(0), Swatches(1), Hue],
             Group::Sound => &[Head(SLEEP_TIMER), Nap, Even, Smooth],
-            Group::Notch => &[Edge, Style, Size, GlassNotch, Pin],
+            Group::Notch => &[Edge, Style, Size, GlassNotch, Sings, Pin],
             Group::App => &[Update, Autostart, Suggest, Light, Keys, File],
         }
     }
@@ -166,6 +168,7 @@ impl App {
             Opt::Light => self.set_light(!self.light),
             Opt::Update => return self.update(),
             Opt::GlassNotch => self.set_glass_notch(!self.glass_notch),
+            Opt::Sings => self.set_sings(!self.sings),
             Opt::Pin => return self.pin(),
             Opt::Autostart => {
                 set_starts_with_windows(!self.autostart);
@@ -394,6 +397,8 @@ impl App {
             Some(Opt::Size) => ["How large the notch is.".into(), String::new()],
             Some(Opt::GlassNotch) if self.light => ["Not in lightweight mode.".into(), String::new()],
             Some(Opt::GlassNotch) => ["The notch is glass too, not black.".into(), String::new()],
+            Some(Opt::Sings) if self.style != Style::Full => ["Only on the full notch. (See Show.)".into(), String::new()],
+            Some(Opt::Sings) => ["The notch shows the line being sung,".into(), "if the song has lyrics.".into()],
             Some(Opt::Pin) => ["It stays when the mouse leaves.".into(), String::new()],
             Some(Opt::Suggest) => ["Shows songs while you're still typing.".into(), String::new()],
             Some(Opt::Light) => ["No glass, still bars, and less of each".into(), "song in memory.".into()],
@@ -457,6 +462,7 @@ impl App {
                 Opt::Style => ("\u{e7b3}", "Show"),
                 Opt::Size => ("\u{e740}", "Size"),
                 Opt::GlassNotch => ("\u{eb42}", "Glass"),
+                Opt::Sings => ("\u{e720}", "Lyrics"),
                 Opt::Pin => ("\u{e718}", "Keep player open"),
                 Opt::Update => ("\u{e896}", renew.as_str()),
                 Opt::Autostart => ("\u{e770}", side::AUTOSTART),
@@ -487,6 +493,7 @@ impl App {
                 Opt::Style => self.paint_choice(c, &[(Much::Full, "Full"), (Much::Little, "Little"), (Much::Off, "Off")].map(|(l, s)| (Hit::Style(l), s, self.style == l))),
                 Opt::Size => self.paint_choice(c, &[(0, "S"), (1, "M"), (2, "L")].map(|(i, s)| (Hit::Size(i), s, self.size == notch::SIZES[i]))),
                 Opt::GlassNotch => self.paint_switch(c, r, self.glass_notch),
+                Opt::Sings => self.paint_switch(c, r, self.sings),
                 Opt::Pin => self.paint_switch(c, r, self.pinned),
                 Opt::Autostart => self.paint_switch(c, r, self.autostart),
                 Opt::Suggest => self.paint_switch(c, r, self.suggests),
