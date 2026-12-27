@@ -139,19 +139,18 @@ on a Mac, and the icon beside the clock is the music note in the menu bar.
 <summary><b>Options, glass and the notch</b></summary>
 <br>
 
-The options are a short list, and each line opens a small page:
+The options are four small pages, side by side. ⋯ opens the one you used last. Point at a line to
+read what it does.
 
-- **Sleep timer**: the music stops after 15 or 30 minutes, an hour, or at the end of the
-  song. It fades away over the last 20 seconds.
-- **Sound**: even volume, which raises quiet songs so that you don't have to, and crossfade,
-  which starts the next song while this one fades out, over 3 or 6 seconds.
-- **Look**: clear, medium or frosted glass, or no glass. Under **Color**, pick pink,
-  another of the ten colours, or slide to any other one. Or leave it on the album cover's colours.
-- **Notch**: its place, how much of it there is, its size, and whether it's glass too.
-- **General**: keep the player open, start with Windows (or open at login), suggestions, and lightweight mode.
-  Under "More options": save your playlists and liked songs to a file, add them from one, and
-  the keyboard shortcuts.
-- **Check for updates**: looks for a newer version. When there is one, its **Update** button is here.
+- **Look**: clear, medium or frosted glass, or none. Under **Color**, pick pink, another of the ten
+  colours, or slide to any other one. **No color** takes it off again, and so does a click on a glass.
+- **Sound**: the sleep timer, which stops the music after 15 or 30 minutes, an hour, or this song,
+  and fades it away over the last 20 seconds. Even volume raises quiet songs so that you don't have to.
+  Crossfade starts the next song while this one fades out, over 3 or 6 seconds.
+- **Notch**: its place, how much of it there is, its size, whether it's glass too, and whether the
+  player stays open.
+- **App**: **Check for updates**, start with Windows (or open at login), suggestions, lightweight mode,
+  the keyboard shortcuts, and your playlists and liked songs: save them to a file, or add them from one.
 
 After a shortcut, the notch shows for a moment what it did.
 
@@ -186,7 +185,7 @@ size S, Little, or Off. Without a notch, the icon beside the clock and Ctrl+Alt+
 <br>
 
 While it plays on Windows, SideTune takes about 60 MB of memory and 0.15% of the processor. With lightweight
-mode (⋯, then General) that's about 12 MB and half the work, once the player is tucked away. In
+mode (⋯, then App) that's about 12 MB and half the work, once the player is tucked away. In
 return there's no glass, the bars on the notch stand still, and less of each song is loaded ahead.
 
 On the disk it's an app of 3 MB and a few small files. Songs are never saved.
@@ -199,7 +198,7 @@ On the disk it's an app of 3 MB and a few small files. Songs are never saved.
 
 To suggest something, YouTube Music has to know what you've typed so far. So while you type,
 the text is sent to it each time you pause, not only when you press Enter. If you don't want
-that, click ⋯, then General, and turn "Suggest while I type" off. (Pasted links then open when you press Enter.)
+that, click ⋯, then App, and turn "Suggest while I type" off. (Pasted links then open when you press Enter.)
 
 A link to a song shows the song, and Enter plays it. A playlist opens as a page: play it,
 shuffle it, or click + to keep a copy in your library. The copy doesn't change when the
@@ -222,7 +221,7 @@ update. It never updates by itself.
 
 Click **Update** and it downloads the new version, checks that it's exactly what was published here,
 takes its place, and opens again. If anything goes wrong, you keep the version you have. To look for
-yourself, click ⋯, then "Check for updates".
+yourself, click ⋯, then App, then "Check for updates".
 
 </details>
 
@@ -247,8 +246,7 @@ playing by itself: press play to go on. That's kept in `%APPDATA%\SideTune\last.
 
 They're kept on your PC, in `%APPDATA%\SideTune\library.json`, so there's no account to
 make. They stay when you replace the app with a newer one. They don't sync. To have them on
-another PC, click ⋯, then General, then "More options", and save them to a file. Over there,
-add them from it. That only adds what's missing, and never takes anything away.
+another PC, click ⋯, then App, and save them to a file. Over there, add them from it. That only adds what's missing, and never takes anything away.
 
 `library.bak`, in the same folder, is a copy from the last time the app started. It's used
 if the file is ever damaged.
@@ -304,7 +302,7 @@ To publish a version, raise it in `Cargo.toml` and push a tag with the same numb
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
   what it looks like, `src/app/typed.rs` has the suggestions and links, `src/app/artist.rs` the
   search and the pages of artists, albums and shared playlists, `src/app/sound.rs` the change from
-  one song to the next, `src/app/files.rs` the file with your playlists,
+  one song to the next, `src/app/speaker.rs` the speakers or headphones it plays on, `src/app/files.rs` the file with your playlists,
   `src/app/options.rs` the options, the sleep timer and the shortcuts,
   `src/app/edge.rs` tells the notch what to show, and `src/app/tray.rs` is
   the icon beside the clock.

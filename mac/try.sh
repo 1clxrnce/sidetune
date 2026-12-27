@@ -1,8 +1,8 @@
 #!/bin/bash
 # Opens SideTune.app with a few songs, uses it, and takes pictures. For GitHub's Macs: it
 # replaces the songs of whoever runs it. With "sharp" it only looks at how it's drawn, with
-# "slides" (or a name like it) at how smooth the slides are, and with "update" it lets an old
-# copy in Applications update itself.
+# "slides" (or a name like it) at how smooth the slides are, with "sound" at what it does when
+# headphones connect, and with "update" it lets an old copy in Applications update itself.
 cd "$(dirname "$0")/.."
 out=pictures/$1; mkdir -p $out
 data="$HOME/Library/Application Support/SideTune"
@@ -76,13 +76,15 @@ colors() {
   for glass in medium off; do
     start colors "edge=right
 glass=$glass"
-    ./hand behind 22 & sleep 1.5
-    ./hand move p 150 160; ./hand click p 246 29; sleep .6; ./hand click p 150 203; sleep .6; shot 50-$glass-look
-    ./hand click p 100 119; sleep .6; shot 51-$glass-from-the-cover
-    ./hand click p 44 161; sleep 2.5; shot 52-$glass-pink; grep color= "$data/settings.ini"
-    ./hand click p 202 203; sleep 2.5; shot 53-$glass-purple; grep color= "$data/settings.ini"
-    ./hand move p 100 245; ./hand drag p 130 245; sleep 2.5; shot 54-$glass-own; grep color= "$data/settings.ini"
-    ./hand click p 202 29; sleep 1.5; shot 55-$glass-home
+    ./hand behind 28 & sleep 1.5
+    ./hand move p 150 160; ./hand click p 246 29; sleep .6; shot 50-$glass-look
+    ./hand click p 45 241; sleep 2.5; shot 52-$glass-pink; grep color= "$data/settings.ini"
+    ./hand click p 202 279; sleep 2.5; shot 53-$glass-purple; grep color= "$data/settings.ini"
+    ./hand move p 100 317; ./hand drag p 130 317; sleep 2.5; shot 54-$glass-own; grep color= "$data/settings.ini"
+    # And away again: with "No color", and with a click on some glass.
+    ./hand click p 150 203; sleep 2.5; shot 55-$glass-no-color; grep color= "$data/settings.ini"
+    ./hand click p 45 241; sleep 2.5; ./hand click p 183 141; sleep 1; shot 56-$glass-glass-again; grep -e color= -e glass= "$data/settings.ini"
+    ./hand click p 202 29; sleep 1.5; shot 57-$glass-home
     end "colours, glass $glass"; quit; wait $!
   done
 }
@@ -103,6 +105,32 @@ slides() {
   cp $out/slides.log $out/slides.txt; sed -i '' -e '/^frame /d' -e '/^paint /d' $out/slides.log; cp $out/scroll.log $out/scroll.txt; rm $out/scroll.log
 }
 
+# The other pages of the options, with the mouse on a line of each.
+options() {
+  start options "edge=right"; ./hand move p 150 160; ./hand click p 246 29; sleep .6
+  ./hand move p 117 141; sleep .4; shot 80-look
+  ./hand click p 136 73; sleep .4; ./hand move p 213 217; sleep .4; shot 81-sound
+  ./hand click p 198 73; sleep .4; ./hand move p 150 269; sleep .4; shot 82-notch
+  ./hand click p 260 73; sleep .4; ./hand move p 150 269; sleep .4; shot 83-app; ./hand move p 204 307; sleep .4; shot 84-app-file
+  ./hand click p 26 72; sleep .8; shot 85-back; end "options"; quit
+}
+
+# Headphones that connect while a song plays, and leave again.
+sound() {
+  sw_vers -productVersion
+  [ -x sound ] || swiftc -O mac/sound.swift -o sound || return
+  ./sound list
+  [ -n "$(./sound list)" ] || return
+  ./sound make Speakers 48000; ./sound make Pods 24000; ./sound make Buds 44100; sleep 1; ./sound use Speakers; sleep 1; ./sound list
+  start sound "edge=right"; ./hand move p 150 160; ./hand click p 150 368; sleep 3; shot 90-plays; ./sound who $app
+  echo "headphones connect"; ./sound use Pods; sleep .3; ./sound who $app; sleep 2; ./sound who $app; shot 91-connected
+  echo "others, at once"; ./sound use Buds; ./sound use Pods; ./sound use Buds; sleep 2.5; ./sound who $app
+  echo "they go back in their case"; ./sound drop Buds; sleep .5; ./sound use Speakers; sleep 2.5; ./sound who $app; shot 92-gone
+  echo "paused, then headphones, then play"; ./hand click p 150 368; sleep .5; ./sound use Pods; sleep 1.5; ./hand click p 150 368; sleep 1.5; ./sound who $app
+  echo "paused for long"; ./hand click p 150 368; sleep 33; ./sound who $app; ./sound use Speakers; sleep 1; ./hand click p 150 368; sleep 2; ./sound who $app; shot 93-again
+  end "sound"; quit; ./sound drop Speakers; ./sound drop Pods
+}
+
 update() {
   sw_vers
   app_is=/Applications/SideTune.app
@@ -112,7 +140,7 @@ update() {
   open $app_is; sleep 3; was=$(pgrep -x SideTune); ./hand move p 150 160
   sleep 17; ./hand move p 150 170; shot 60-it-says-so; ./hand windows
   # (The message may have left already. In the options the button stays.)
-  ./hand click p 246 29; sleep .6; shot 60b-options; ./hand click p 150 329; sleep .7; shot 61-coming
+  ./hand click p 246 29; sleep .6; shot 60b-options; ./hand click p 150 117; sleep .7; shot 61-coming
   for i in $(seq 60); do [ "$(is 2>/dev/null)" != 0.11.9 ] && break; sleep 1; done
   sleep 1; shot 62-a-moment-later; sleep 6; ./hand move p 150 160; sleep 1; shot 63-after
   echo "after: $(is), opened again: $was -> $(pgrep -x SideTune)"
@@ -142,6 +170,8 @@ case "$1" in
   glass) behind ;;
   colors) colors ;;
   sharp) look ;;
+  options) options ;;
+  sound*) sound ;;
   slides*) slides "$1" ;;
   update) update ;;
   *) use ;;

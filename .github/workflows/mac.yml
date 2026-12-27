@@ -56,11 +56,10 @@ jobs:
           bash mac/try.sh
           bash mac/try.sh glass
           bash mac/try.sh colors
+          bash mac/try.sh options
 
-      # GitHub's Macs have no sharp screen, so these copies draw as if they had one. The first is
-      # the last version, to compare the slides with. The other one calls itself an old version,
-      # so that it finds an update.
-      - name: Try it with twice as many pixels
+      # Headphones that come and go, for the last version and for this one.
+      - name: Try the sound
         if: ${{ !cancelled() }}
         env:
           CARGO_PROFILE_RELEASE_LTO: "off"
@@ -68,14 +67,32 @@ jobs:
         run: |
           here=$(rustc -vV | sed -n 's/^host: //p')
           mv SideTune.app Real.app
-          git fetch -q --depth 1 origin tag v0.12.0
-          git worktree add -q before v0.12.0
-          python3 mac/timed.py before
+          python3 -c "import wave,math,struct; w=wave.open('tone.wav','wb'); w.setparams((2,2,44100,0,'NONE','')); w.writeframes(b''.join(struct.pack('<hh',*[int(6000*math.sin(i/16))]*2) for i in range(44100*200)))"
+          afconvert -f adts -d aac tone.wav "$PWD/tone.aac"
+          git fetch -q --depth 1 origin tag v0.13.1
+          git worktree add -q before v0.13.1
+          python3 mac/tone.py before "$PWD/tone.aac"
           (cd before && CARGO_TARGET_DIR=$PWD/../target cargo +stable build --release --target $here)
           cp target/$here/release/sidetune before/sidetune
           bash mac/bundle.sh before/sidetune
-          bash mac/try.sh slides-before
+          bash mac/try.sh sound-before
           git worktree remove --force before
+          python3 mac/tone.py . "$PWD/tone.aac"
+          touch src/main.rs
+          cargo +stable build --release --target $here
+          bash mac/bundle.sh target/$here/release/sidetune
+          bash mac/try.sh sound
+          git checkout src
+
+      # GitHub's Macs have no sharp screen, so this copy draws as if it had one. It also calls
+      # itself an old version, so that it finds an update.
+      - name: Try it with twice as many pixels
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+        run: |
+          here=$(rustc -vV | sed -n 's/^host: //p')
           python3 mac/timed.py . 0.11.9
           touch src/main.rs
           cargo +stable build --release --target $here

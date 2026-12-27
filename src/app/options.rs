@@ -1,41 +1,40 @@
-//! The options: a short list, with a page behind most of its lines. Also what two of those
-//! pages are about: the sleep timer, and the keys that work in every app.
+//! The options: four pages side by side, so that everything is two clicks away. Also what two of
+//! their lines are about: the sleep timer, and the keys that work in every app.
 
 use super::*;
 
 use crate::glass::Strength;
 
-const OPTION: i32 = 42;
-/// A line that says what a key does.
-const KEY_LINE: i32 = 22;
+/// A line, one with only a heading, and one of the smaller ones that explain something.
+const OPTION: i32 = 38;
+const ABOVE: i32 = 24;
+const NOTE: i32 = 18;
 
-/// What the lines of the first page lead to.
+/// The pages.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Group {
-    Sleep,
-    Sound,
     Look,
-    /// The panel's own colour, behind Look.
-    Color,
+    Sound,
     Notch,
-    General,
-    /// What's seldom needed.
-    More,
+    /// What's about the app as a whole.
+    App,
+}
+
+impl Group {
+    pub(super) const ALL: [Group; 4] = [Group::Look, Group::Sound, Group::Notch, Group::App];
 }
 
 /// A line of the options.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Opt {
-    /// Leads to another page.
-    More(Group),
-    /// One of the sleep timer's choices, by its place.
-    Nap(usize),
-    /// The panel's colours: some glass, or the cover's.
-    Glass(Option<Strength>),
-    /// The colours come from the cover. Then lines of others, and the bar.
+    /// What the lines below are about.
+    Head(&'static str),
+    Glass,
+    /// No colour of the panel's own. Then lines of colours, and the bar.
     Cover,
     Swatches(usize),
     Hue,
+    Nap,
     Even,
     Smooth,
     Edge,
@@ -43,18 +42,24 @@ pub(super) enum Opt {
     Size,
     GlassNotch,
     Pin,
+    /// A newer version, or looking for one.
+    Update,
     Autostart,
     Suggest,
     Light,
-    SaveLists,
-    LoadLists,
-    /// A newer version, or looking for one.
-    Update,
     Keys,
+    /// The playlists, to a file or from one.
+    File,
 }
+
+const GLASS: &str = "Glass";
+const COLOR: &str = "Color";
+const SLEEP_TIMER: &str = "Sleep timer";
 
 /// What the sleep timer can wait for, and how many minutes that is.
 pub(super) const NAPS: [(&str, u64); 5] = [("Off", 0), ("15 minutes", 15), ("30 minutes", 30), ("1 hour", 60), ("End of the song", 0)];
+/// The same in the options, where there's less room.
+const NAPS_SHORT: [&str; 5] = ["Off", "15 min", "30 min", "1 hour", "1 song"];
 /// The last of them.
 const SONG_END: usize = 4;
 const MINUTE: u64 = 60;
@@ -64,9 +69,6 @@ const FADE: Duration = Duration::from_secs(20);
 /// The keys that work in every app: a number for each, the key pressed with Ctrl+Alt, whether it
 /// repeats while it's held, and its name.
 const KEYS: [(i32, VIRTUAL_KEY, bool, &str); 4] = [(SHORTCUT, VK_M, false, "M"), (LIKE, VK_L, false, "L"), (LOUDER, VK_UP, true, "↑"), (QUIETER, VK_DOWN, true, "↓")];
-/// What they do.
-const KEYS_SAY: [(&str, &str); 3] = [("M", "Search"), ("L", "Like the song"), ("↑ ↓", "Volume")];
-
 impl App {
     pub(super) fn on_options(&self) -> bool {
         matches!(self.page, Page::Options(_))
@@ -77,14 +79,10 @@ impl App {
         use Opt::*;
         let Page::Options(group) = self.page else { return &[] };
         match group {
-            None => &[More(Group::Sleep), More(Group::Sound), More(Group::Look), More(Group::Notch), More(Group::General), Update],
-            Some(Group::Sleep) => &[Nap(0), Nap(1), Nap(2), Nap(3), Nap(4)],
-            Some(Group::Sound) => &[Even, Smooth],
-            Some(Group::Look) => &[More(Group::Color), Glass(Some(Strength::Clear)), Glass(Some(Strength::Medium)), Glass(Some(Strength::Frosted)), Glass(None)],
-            Some(Group::Color) => &[Cover, Swatches(0), Swatches(1), Hue],
-            Some(Group::Notch) => &[Edge, Style, Size, GlassNotch],
-            Some(Group::General) => &[Pin, Autostart, Suggest, Light, More(Group::More)],
-            Some(Group::More) => &[SaveLists, LoadLists, Keys],
+            Group::Look => &[Head(GLASS), Glass, Head(COLOR), Cover, Swatches(0), Swatches(1), Hue],
+            Group::Sound => &[Head(SLEEP_TIMER), Nap, Even, Smooth],
+            Group::Notch => &[Edge, Style, Size, GlassNotch, Pin],
+            Group::App => &[Update, Autostart, Suggest, Light, Keys, File],
         }
     }
 
@@ -94,19 +92,42 @@ impl App {
     }
 
     fn option_line(&self, i: usize) -> Rc {
-        self.rc(8, LIST + HEAD + 4 + i as i32 * OPTION, WIDTH - 16, OPTION)
+        let tall = |o: &Opt| if matches!(o, Opt::Head(_)) { ABOVE } else { OPTION };
+        let lines = self.options();
+        self.rc(8, LIST + HEAD + 4 + lines[..i].iter().map(tall).sum::<i32>(), WIDTH - 16, lines.get(i).map_or(0, tall))
     }
 
-    /// The first, second or third button at the end of a line.
-    pub(super) fn one_of_three(&self, o: Opt, n: i32) -> Rc {
-        let (r, w, h) = (self.option(o), self.px(46), self.px(28));
-        if r.w == 0 { r } else { Rc { x: r.x + r.w - self.px(10) - (3 - n) * w, y: r.y + (r.h - h) / 2, w, h } }
+    /// The name of a page, above the lines.
+    pub(super) fn option_tab(&self, g: Group) -> Rc {
+        if self.on_options() { self.rc(44 + g as i32 * 62, 52, 60, 42) } else { Rc::default() }
+    }
+
+    /// The buttons of a line: how many there are, and how wide each is. If they fill the line,
+    /// its name is above it.
+    fn many(o: Opt) -> Option<(usize, i32)> {
+        match o {
+            Opt::Glass => Some((4, 66)),
+            Opt::Nap => Some((NAPS.len(), 53)),
+            Opt::Edge | Opt::Style | Opt::Size | Opt::Smooth => Some((3, 46)),
+            Opt::File => Some((2, 52)),
+            _ => None,
+        }
+    }
+
+    /// One of the buttons at the end of a line.
+    pub(super) fn one_of(&self, o: Opt, i: usize) -> Rc {
+        let (r, h) = (self.option(o), self.px(28));
+        match Self::many(o) {
+            Some((n, w)) if r.w > 0 && i < n => Rc { x: r.x + r.w - self.px(10) - (n - i) as i32 * self.px(w), y: r.y + (r.h - h) / 2, w: self.px(w), h },
+            _ => Rc::default(),
+        }
     }
 
     /// Line `i`, if a click anywhere on it counts.
     pub(super) fn whole_option(&self, i: usize) -> Rc {
         match self.options().get(i) {
-            None | Some(Opt::Edge | Opt::Style | Opt::Size | Opt::Smooth | Opt::Swatches(_) | Opt::Hue) => Rc::default(),
+            None | Some(Opt::Head(_) | Opt::Swatches(_) | Opt::Hue) => Rc::default(),
+            Some(&o) if Self::many(o).is_some() => Rc::default(),
             Some(_) => self.option_line(i),
         }
     }
@@ -118,27 +139,25 @@ impl App {
             }
         } else if !self.on_options() {
             self.autostart = starts_with_windows();
-            self.open(Page::Options(None));
+            // (The dot on the button leads to the update.)
+            self.open(Page::Options(if self.renewable() { Group::App } else { self.group }));
             self.unmention();
         }
+    }
+
+    /// Goes to another of the pages. The way back stays the same.
+    pub(super) fn turn_options(&mut self, group: Group) {
+        self.group = group;
+        self.page = Page::Options(group);
+        self.redraw();
     }
 
     pub(super) fn choose(&mut self, i: usize) {
         let Some(&o) = self.options().get(i) else { return };
         match o {
-            Opt::More(g) => return self.open(Page::Options(Some(g))),
-            Opt::Nap(i) => return self.set_nap(i),
-            Opt::Glass(how) => {
-                self.strength = how.unwrap_or(self.strength);
-                self.wants_glass = how.is_some();
-                self.wear();
-                self.look_beside();
-            }
             Opt::Cover => self.set_theme(None),
             Opt::Even => _ = self.even.fetch_not(Relaxed),
             Opt::Light => self.set_light(!self.light),
-            Opt::SaveLists => return self.ask_file(true),
-            Opt::LoadLists => return self.ask_file(false),
             Opt::Update => return self.update(),
             Opt::GlassNotch => self.set_glass_notch(!self.glass_notch),
             Opt::Pin => return self.pin(),
@@ -159,8 +178,22 @@ impl App {
                     self.tell(format!("Another app uses {}{taken}", side::KEYS_WITH), None);
                 }
             }
-            Opt::Edge | Opt::Style | Opt::Size | Opt::Smooth | Opt::Swatches(_) | Opt::Hue => {}
+            Opt::Head(_) | Opt::Glass | Opt::Swatches(_) | Opt::Hue | Opt::Nap | Opt::Smooth | Opt::Edge | Opt::Style | Opt::Size | Opt::File => {}
         }
+        self.save();
+        self.redraw();
+    }
+
+    /// Some glass, or none. Glass is seen through again, so a colour of the panel's own goes away.
+    pub(super) fn choose_glass(&mut self, how: Option<Strength>) {
+        self.strength = how.unwrap_or(self.strength);
+        self.wants_glass = how.is_some();
+        if how.is_some() {
+            self.set_theme(None);
+        }
+        self.wear();
+        self.look_beside();
+        self.nudge();
         self.save();
         self.redraw();
     }
@@ -317,115 +350,138 @@ impl App {
 
     // ---- what it looks like ----
 
-    /// What's chosen on the page behind a line.
-    fn chosen(&self, g: Group) -> String {
-        match g {
-            Group::Sleep => Some(self.nap_left()).filter(|s| !s.is_empty()).unwrap_or("Off".into()),
-            Group::Sound => match self.smooth {
-                0 => String::new(),
-                s => format!("Crossfade {s} s"),
-            },
-            Group::Color => self.theme_name().into(),
-            Group::Look if self.theme.is_some() => self.theme_name().into(),
-            Group::Look => match self.wants_glass && !self.light {
-                true => format!("{:?} glass", self.strength),
-                false => "No glass".into(),
-            },
-            Group::Notch => format!("{:?}", self.edge),
-            Group::General if self.light => "Lightweight".into(),
-            Group::General | Group::More => String::new(),
+    /// What a line does, for the one the mouse is on.
+    fn explained(&self) -> [String; 2] {
+        let o = match self.hover {
+            Hit::Choice(i) => self.options().get(i).copied(),
+            Hit::Glass(_) => Some(Opt::Glass),
+            Hit::Nap(_) => Some(Opt::Nap),
+            Hit::Smooth(_) => Some(Opt::Smooth),
+            Hit::Dock(_) => Some(Opt::Edge),
+            Hit::Style(_) => Some(Opt::Style),
+            Hit::Size(_) => Some(Opt::Size),
+            Hit::File(_) => Some(Opt::File),
+            Hit::Swatch(_) | Hit::Hue => Some(Opt::Hue),
+            _ => None,
+        };
+        let keys = side::KEYS_WITH;
+        match o {
+            Some(Opt::Glass) if self.theme.is_some() => ["Back to glass, without your color.".into(), String::new()],
+            Some(Opt::Glass) => ["How much of what's behind it you see.".into(), String::new()],
+            Some(Opt::Cover) => ["It takes the album cover's colors.".into(), String::new()],
+            Some(Opt::Hue) => ["Slide for any other color.".into(), String::new()],
+            Some(Opt::Nap) => ["The music fades out and stops then.".into(), String::new()],
+            Some(Opt::Even) => ["Quiet songs get louder.".into(), String::new()],
+            Some(Opt::Smooth) => ["The next song starts while this one".into(), "fades out.".into()],
+            Some(Opt::Edge) => ["The edge of the screen it lives at.".into(), String::new()],
+            Some(Opt::Style) => ["How much of the notch you see.".into(), String::new()],
+            Some(Opt::Size) => ["How large the notch is.".into(), String::new()],
+            Some(Opt::GlassNotch) if self.light => ["Not in lightweight mode.".into(), String::new()],
+            Some(Opt::GlassNotch) => ["The notch is glass too, not black.".into(), String::new()],
+            Some(Opt::Pin) => ["It stays when the mouse leaves.".into(), String::new()],
+            Some(Opt::Suggest) => ["Shows songs while you're still typing.".into(), String::new()],
+            Some(Opt::Light) => ["No glass, still bars, and less of each".into(), "song in memory.".into()],
+            Some(Opt::Keys) => [format!("{keys}M  Search     {keys}L  Like"), format!("{keys}↑ ↓  Volume")],
+            Some(Opt::File) => ["Saves your playlists and liked songs to".into(), "a file, or adds them from one.".into()],
+            _ => Default::default(),
+        }
+    }
+
+    /// What's beside a heading.
+    fn at_heading(&self, head: &str) -> (String, u32) {
+        let (dim, accent) = (self.look.dim, self.look.accent);
+        match head {
+            GLASS if self.light && self.wants_glass => ("Not in lightweight mode".into(), dim),
+            COLOR if self.theme.is_some() => (self.theme_name().into(), accent),
+            SLEEP_TIMER if self.sleeps_after() => ("Stops after this song".into(), accent),
+            SLEEP_TIMER if self.nap_end.is_some() => (format!("Stops in {}", self.nap_left()), accent),
+            _ => (String::new(), dim),
         }
     }
 
     pub(super) fn paint_options(&self, c: &mut Canvas) {
         use crate::app::Style as Much;
         let (f, dim, renew) = (&self.fonts, self.look.dim, self.renew_label());
+        for g in Group::ALL {
+            let (icon, name) = match g {
+                Group::Look => ("\u{e790}", "Look"),
+                Group::Sound => ("\u{e767}", "Sound"),
+                Group::Notch => ("\u{e7f4}", "Notch"),
+                Group::App => ("\u{e713}", "App"),
+            };
+            let (r, on) = (self.option_tab(g), self.page == Page::Options(g));
+            if on || self.hover == Hit::Tab(g) {
+                c.round(r, self.px(10) as f32, WHITE, if on { 0.16 } else { 0.08 });
+            }
+            c.text(icon, Rc { y: r.y + self.px(3), h: self.px(20), ..r }, f.icon, if on { self.look.accent } else { dim }, Align::Center);
+            c.text(name, Rc { y: r.y + self.px(22), h: self.px(18), ..r }, f.small, if on { TEXT } else { dim }, Align::Center);
+            if g == Group::App && self.renewable() && !on {
+                let d = self.px(7);
+                c.round(Rc { x: r.x + r.w / 2 + self.px(9), y: r.y + self.px(4), w: d, h: d }, d as f32 / 2.0, self.look.accent, 1.0);
+            }
+        }
         for (i, &o) in self.options().iter().enumerate() {
             let r = self.option_line(i);
             if self.hover == Hit::Choice(i) {
                 c.round(r, self.px(10) as f32, WHITE, 0.1);
             }
             let (icon, label) = match o {
-                Opt::More(Group::Sleep) => ("\u{e708}", "Sleep timer"),
-                Opt::More(Group::Look) => ("\u{e790}", "Look"),
-                Opt::More(Group::Color) => ("\u{e771}", "Color"),
-                Opt::More(Group::Notch) => ("\u{e7f4}", "Notch"),
-                Opt::More(Group::General) => ("\u{e713}", "General"),
-                Opt::More(Group::Sound) => ("\u{e767}", "Sound"),
-                Opt::More(Group::More) => ("\u{e712}", "More options"),
+                Opt::Head(name) => {
+                    let line = Rc { x: r.x + self.px(12), w: r.w - self.px(24), y: r.y + self.px(3), h: r.h - self.px(3) };
+                    let (more, color) = self.at_heading(name);
+                    c.text(name, line, f.small, dim, Align::Left);
+                    c.text(&more, line, f.small, color, Align::Right);
+                    continue;
+                }
+                Opt::Glass | Opt::Swatches(_) | Opt::Hue | Opt::Nap => ("", ""),
+                Opt::Cover => ("\u{e8b9}", "No color"),
                 Opt::Even => ("\u{e9e9}", "Even volume"),
                 Opt::Smooth => ("\u{e8d6}", "Crossfade"),
-                Opt::Light => ("\u{ec0a}", "Lightweight mode"),
-                Opt::SaveLists => ("\u{e74e}", "Save playlists to a file"),
-                Opt::LoadLists => ("\u{e8e5}", "Add playlists from a file"),
-                Opt::Update => ("\u{e896}", renew.as_str()),
-                Opt::Nap(i) => ("", NAPS[i].0),
-                Opt::Glass(Some(Strength::Clear)) => ("", "Clear glass"),
-                Opt::Glass(Some(Strength::Medium)) => ("", "Medium glass"),
-                Opt::Glass(Some(Strength::Frosted)) => ("", "Frosted glass"),
-                Opt::Glass(None) => ("", "No glass"),
-                Opt::Cover => ("\u{e8b9}", "From the album cover"),
-                Opt::Swatches(_) | Opt::Hue => ("", ""),
                 Opt::Edge => ("\u{e7c2}", "Place"),
                 Opt::Style => ("\u{e7b3}", "Show"),
                 Opt::Size => ("\u{e740}", "Size"),
                 Opt::GlassNotch => ("\u{eb42}", "Glass"),
-                Opt::Pin => ("\u{e718}", "Keep open"),
+                Opt::Pin => ("\u{e718}", "Keep player open"),
+                Opt::Update => ("\u{e896}", renew.as_str()),
                 Opt::Autostart => ("\u{e770}", side::AUTOSTART),
                 Opt::Suggest => ("\u{e721}", "Suggest while I type"),
+                Opt::Light => ("\u{ec0a}", "Lightweight mode"),
                 Opt::Keys => ("\u{e765}", "Keyboard shortcuts"),
+                Opt::File => ("\u{e74e}", "Playlists file"),
             };
-            let x = if icon.is_empty() { 14 } else { 48 };
             c.text(icon, Rc { x: r.x + self.px(8), w: self.px(32), ..r }, f.icon, dim, Align::Center);
-            c.text(label, Rc { x: r.x + self.px(x), w: r.w - self.px(x + 60), ..r }, f.text, TEXT, Align::Left);
-            let end = Rc { x: r.x + r.w - self.px(34), w: self.px(24), ..r };
+            c.text(label, Rc { x: r.x + self.px(48), w: r.w - self.px(48 + 60), ..r }, f.text, TEXT, Align::Left);
             match o {
-                Opt::More(g) => {
-                    c.text("\u{e76c}", end, f.icon_small, dim, Align::Center);
-                    c.text(&self.chosen(g), Rc { x: r.x + self.px(130), w: r.w - self.px(130 + 38), ..r }, f.small, if g == Group::Sleep && self.nap > 0 { self.look.accent } else { dim }, Align::Right);
+                Opt::Head(_) => {}
+                Opt::Glass => {
+                    let now = if self.wants_glass { 1 + self.strength as usize } else { 0 };
+                    self.paint_choice(c, &["Off", "Clear", "Medium", "Frosted"].iter().enumerate().map(|(i, s)| (Hit::Glass(i), *s, i == now)).collect::<Vec<_>>());
                 }
-                Opt::Nap(i) if i == self.nap => c.text("\u{e73e}", end, f.icon, self.look.accent, Align::Center),
-                Opt::Glass(how) if how == self.wants_glass.then_some(self.strength) => c.text("\u{e73e}", end, f.icon, self.look.accent, Align::Center),
-                Opt::Cover if self.theme.is_none() => c.text("\u{e73e}", end, f.icon, self.look.accent, Align::Center),
+                Opt::Cover if self.theme.is_none() => c.text("\u{e73e}", Rc { x: r.x + r.w - self.px(34), w: self.px(24), ..r }, f.icon, self.look.accent, Align::Center),
+                Opt::Cover => {}
                 Opt::Swatches(line) => self.paint_swatches(c, line),
                 Opt::Hue => self.paint_hues(c),
-                Opt::Cover | Opt::Nap(_) | Opt::Glass(_) | Opt::SaveLists | Opt::LoadLists => {}
+                Opt::Nap => self.paint_choice(c, &NAPS_SHORT.iter().enumerate().map(|(i, s)| (Hit::Nap(i), *s, i == self.nap)).collect::<Vec<_>>()),
                 Opt::Update => self.paint_renew(c, r),
                 Opt::Even => self.paint_switch(c, r, self.even.load(Relaxed)),
-                Opt::Smooth => self.paint_three(c, [(0, "Off"), (1, "3 s"), (2, "6 s")].map(|(i, s)| (Hit::Smooth(i), s, self.smooth == sound::SMOOTH[i]))),
+                Opt::Smooth => self.paint_choice(c, &[(0, "Off"), (1, "3 s"), (2, "6 s")].map(|(i, s)| (Hit::Smooth(i), s, self.smooth == sound::SMOOTH[i]))),
                 Opt::Light => self.paint_switch(c, r, self.light),
-                Opt::Edge => self.paint_three(c, [(Edge::Left, "Left"), (Edge::Top, "Top"), (Edge::Right, "Right")].map(|(e, s)| (Hit::Dock(e), s, self.edge == e))),
-                Opt::Style => self.paint_three(c, [(Much::Full, "Full"), (Much::Little, "Little"), (Much::Off, "Off")].map(|(l, s)| (Hit::Style(l), s, self.style == l))),
-                Opt::Size => self.paint_three(c, [(0, "S"), (1, "M"), (2, "L")].map(|(i, s)| (Hit::Size(i), s, self.size == notch::SIZES[i]))),
+                Opt::Edge => self.paint_choice(c, &[(Edge::Left, "Left"), (Edge::Top, "Top"), (Edge::Right, "Right")].map(|(e, s)| (Hit::Dock(e), s, self.edge == e))),
+                Opt::Style => self.paint_choice(c, &[(Much::Full, "Full"), (Much::Little, "Little"), (Much::Off, "Off")].map(|(l, s)| (Hit::Style(l), s, self.style == l))),
+                Opt::Size => self.paint_choice(c, &[(0, "S"), (1, "M"), (2, "L")].map(|(i, s)| (Hit::Size(i), s, self.size == notch::SIZES[i]))),
                 Opt::GlassNotch => self.paint_switch(c, r, self.glass_notch),
                 Opt::Pin => self.paint_switch(c, r, self.pinned),
                 Opt::Autostart => self.paint_switch(c, r, self.autostart),
                 Opt::Suggest => self.paint_switch(c, r, self.suggests),
                 Opt::Keys => self.paint_switch(c, r, self.wants_keys),
+                Opt::File => self.paint_choice(c, &[(true, "Save"), (false, "Add")].map(|(save, s)| (Hit::File(save), s, false))),
             }
         }
-        let below = |o| self.option(o).y + self.option(o).h + self.px(6);
-        match self.page {
-            Page::Options(Some(Group::Sound)) => self.paint_notes(c, below(Opt::Smooth), &["Even volume raises quiet songs.", "Crossfade starts the next song", "while this one fades out."]),
-            Page::Options(Some(Group::Color)) => self.paint_notes(c, below(Opt::Hue), &["Slide for any other color."]),
-            Page::Options(Some(Group::General)) if self.light => self.paint_notes(c, below(Opt::More(Group::More)), &["Lightweight: no glass, still bars,", "and less of each song in memory."]),
-            _ => {}
-        }
-        // What the keys do, under their switch.
-        let keys = self.option(Opt::Keys);
-        if keys.w > 0 && self.wants_keys {
-            for (i, (key, does)) in KEYS_SAY.into_iter().enumerate() {
-                let r = Rc { y: keys.y + keys.h + i as i32 * self.px(KEY_LINE), h: self.px(KEY_LINE), ..keys };
-                c.text(does, Rc { x: r.x + self.px(48), w: r.w / 2, ..r }, f.small, dim, Align::Left);
-                c.text(&format!("{}{key}", side::KEYS_WITH), Rc { w: r.w - self.px(12), ..r }, f.small, dim, Align::Right);
-            }
-        }
-    }
-
-    /// Smaller lines below the last option of a page, on this y.
-    fn paint_notes(&self, c: &mut Canvas, y: i32, notes: &[&str]) {
-        for (i, note) in notes.iter().enumerate() {
-            c.text(note, Rc { y: y + i as i32 * self.px(KEY_LINE), ..self.rc(56, 0, WIDTH - 72, KEY_LINE) }, self.fonts.small, self.look.dim, Align::Left);
+        // Below them, what the one under the mouse does.
+        let last = self.option_line(self.options().len() - 1);
+        for (i, note) in self.explained().iter().enumerate() {
+            let y = last.y + last.h + self.px(3) + i as i32 * self.px(NOTE);
+            c.text(note, Rc { y, ..self.rc(20, 0, WIDTH - 32, NOTE) }, f.small, dim, Align::Left);
         }
     }
 

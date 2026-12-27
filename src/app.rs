@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use rodio::cpal::ErrorKind;
+use rodio::cpal::{BufferSize, ErrorKind};
 use rodio::source::EmptyCallback;
 use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player, Source};
 
@@ -39,6 +39,7 @@ mod edge;
 mod files;
 mod options;
 mod sound;
+mod speaker;
 mod paint;
 mod renew;
 #[cfg_attr(target_os = "macos", path = "app/tray_mac.rs")]
@@ -111,6 +112,7 @@ const CROSS: usize = 14;
 const LEFT: usize = 15;
 const SLIM: usize = 16;
 const RENEW: usize = 17;
+const SPEAKER: usize = 18;
 
 /// Numbers for the keys that work in every app. The first opens the search.
 const SHORTCUT: i32 = 1;
@@ -236,6 +238,13 @@ enum Hit {
     /// Clears what the user added to the queue, or what was played.
     Empty(usize),
     Choice(usize),
+    /// One of the option's pages.
+    Tab(Group),
+    /// One of the glasses, the first being none, and one of the sleep timer's choices.
+    Glass(usize),
+    Nap(usize),
+    /// Saves the playlists to a file, or adds them from one.
+    File(bool),
     Dock(Edge),
     /// How much there is of the notch, and how large it is.
     Style(Style),
@@ -296,7 +305,7 @@ enum Page {
     /// A playlist gets its name. It's typed in the search box.
     Name,
     /// The options, or some of them.
-    Options(Option<Group>),
+    Options(Group),
 }
 
 /// Where songs are kept.
@@ -534,6 +543,8 @@ struct App {
     look: Look,
     /// The cover's accent. The glass may need it lighter.
     accent: u32,
+    /// The page of the options that was open last.
+    group: Group,
     /// The panel's own colour, instead of the cover's.
     theme: Option<u32>,
     /// If the panel is glass, and what kind.
@@ -692,6 +703,8 @@ struct App {
 
     play_no: u64,
     device: Option<MixerDeviceSink>,
+    /// How often it was tried in vain to open one.
+    tries: u32,
     player: Option<Player>,
     buf: Option<Arc<Buf>>,
     ahead: Option<(String, Arc<Buf>)>,
@@ -880,18 +893,8 @@ impl App {
             Page::Library => Some(("Library".into(), String::new())),
             Page::Songs(place @ Place::Shelf(no)) => Some((self.name_of(place), self.shelf(no).map_or(String::new(), Shelf::about))),
             Page::Songs(place) => Some((self.name_of(place), count(self.kept(place).len()))),
-            Page::Options(None) => Some(("Options".into(), String::new())),
-            Page::Options(Some(Group::Sleep)) => Some(("Sleep timer".into(), self.nap_end.map_or(String::new(), |_| format!("Music stops in {}", self.nap_left())))),
-            Page::Options(Some(Group::Color)) => Some(("Color".into(), self.theme_name().into())),
-            Page::Options(Some(Group::More)) => Some(("More options".into(), String::new())),
-            Page::Options(Some(g)) => {
-                let off = self.light && match g {
-                    Group::Look => self.wants_glass,
-                    Group::Notch => self.glass_notch,
-                    _ => false,
-                };
-                Some((format!("{g:?}"), if off { "No glass in lightweight mode".into() } else { String::new() }))
-            }
+            // (Its pages are named there.)
+            Page::Options(_) => Some((String::new(), String::new())),
             Page::Choose => Some(("Add to playlist".into(), self.choosing.as_ref().map_or(String::new(), |s| s.title.clone()))),
             _ => None,
         }
@@ -1077,10 +1080,14 @@ impl App {
             }
             Hit::Item(i) => self.menu.as_ref().map_or(Rc::default(), |m| Rc { x: m.spot.x, y: m.spot.y + self.px(6) + i as i32 * self.px(ITEM), w: m.spot.w, h: self.px(ITEM) }),
             Hit::Choice(i) => self.whole_option(i),
-            Hit::Dock(edge) => self.one_of_three(Opt::Edge, edge as i32),
-            Hit::Style(style) => self.one_of_three(Opt::Style, style as i32),
-            Hit::Size(i) => self.one_of_three(Opt::Size, i as i32),
-            Hit::Smooth(i) => self.one_of_three(Opt::Smooth, i as i32),
+            Hit::Tab(group) => self.option_tab(group),
+            Hit::Glass(i) => self.one_of(Opt::Glass, i),
+            Hit::Nap(i) => self.one_of(Opt::Nap, i),
+            Hit::File(save) => self.one_of(Opt::File, !save as usize),
+            Hit::Dock(edge) => self.one_of(Opt::Edge, edge as usize),
+            Hit::Style(style) => self.one_of(Opt::Style, style as usize),
+            Hit::Size(i) => self.one_of(Opt::Size, i),
+            Hit::Smooth(i) => self.one_of(Opt::Smooth, i),
             Hit::Swatch(i) => self.swatch(i),
             Hit::Hue => self.hue_bar(),
             _ => Rc::default(),
@@ -1093,8 +1100,14 @@ impl App {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
         let controls = [Toast, Clear, Field, Home, Library, More, Quit, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
-        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain([0, 1, 2].map(Smooth)).chain((0..color::THEMES.len()).map(Swatch)).chain([Hue]).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)) {
+        if let Some(h) = controls.into_iter().find(|&h| self.place(h).has(x, y)) {
             return h;
+        }
+        if self.on_options() {
+            let choices = Edge::ALL.map(Dock).into_iter().chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain([0, 1, 2].map(Smooth));
+            let more = Group::ALL.map(Tab).into_iter().chain((0..4).map(Glass)).chain((0..options::NAPS.len()).map(Nap)).chain([true, false].map(File));
+            let colors = (0..color::THEMES.len()).map(Swatch).chain([Hue]);
+            return choices.chain(more).chain(colors).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)).unwrap_or(Nothing);
         }
         if !self.list_area().has(x, y) {
             return Nothing;
@@ -1941,26 +1954,14 @@ impl App {
     fn ready(&mut self, at: Duration, buf: Arc<Buf>, source: Box<dyn Source + Send>) {
         self.loading = false;
         let hwnd = self.hwnd.0 as isize;
-        if self.device.is_none() {
-            let lost = move |e: rodio::cpal::Error| {
-                if matches!(e.kind(), ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated | ErrorKind::DeviceChanged) {
-                    post(hwnd, Event::AudioLost);
-                }
-            };
-            self.device = DeviceSinkBuilder::from_default_device().and_then(|d| d.with_error_callback(lost).open_stream()).ok();
-            if let Some(d) = &mut self.device {
-                d.log_on_drop(false);
-            }
-        }
         self.queue.lasts(buf.secs.round() as u32);
         self.buf = Some(buf);
         self.base = at;
         self.pos = at;
-        let Some(device) = &self.device else {
-            self.trouble = "No speakers or headphones found".into();
-            self.paused = true;
-            return self.redraw();
-        };
+        if !self.find_speakers() {
+            return;
+        }
+        let Some(device) = &self.device else { return };
         self.fails = 0;
         self.trouble.clear();
         let player = Player::connect_new(device.mixer());
@@ -2070,18 +2071,6 @@ impl App {
             self.base = self.pos;
             self.player = None;
             self.device = None;
-        }
-    }
-
-    fn audio_lost(&mut self) {
-        if self.device.take().is_none() {
-            return;
-        }
-        self.player = None;
-        self.part();
-        self.base = self.pos;
-        if !self.paused {
-            self.load(self.pos);
         }
     }
 
@@ -2247,7 +2236,7 @@ impl App {
             Event::Newer(wanted, found) => self.newer_came(wanted, found),
             Event::Coming(much) => self.coming(much),
             Event::Renewed(done) => self.renewed(done),
-            Event::AudioLost => self.audio_lost(),
+            Event::AudioLost => self.speakers_changed(),
             Event::Glass(lively) => self.glazed(lively),
             Event::Beside(new) => self.beside(new),
             Event::Key(media::Key::Next) => self.go(1, false),
@@ -2387,6 +2376,10 @@ impl App {
                 self.unqueued(gone);
             }
             Hit::Choice(i) => self.choose(i),
+            Hit::Tab(group) => self.turn_options(group),
+            Hit::Glass(i) => self.choose_glass(i.checked_sub(1).map(|i| Strength::ALL[i])),
+            Hit::Nap(i) => self.set_nap(i),
+            Hit::File(save) => self.ask_file(save),
             Hit::Dock(edge) => self.dock(edge),
             Hit::Style(style) => self.set_style(style),
             Hit::Size(i) => self.resize(notch::SIZES[i]),
@@ -2401,7 +2394,9 @@ impl App {
                 self.show_menu(Topic::App, vec![Do::Hide, Do::Quit], None, by, true);
             }
             Hit::Swatch(i) => {
-                self.set_theme(Some(color::THEMES[i].1));
+                // (The one that's on already goes away.)
+                let color = Some(color::THEMES[i].1);
+                self.set_theme(color.filter(|_| self.theme != color));
                 self.save();
             }
             Hit::Bar | Hit::Volume | Hit::Hue => {
@@ -2768,6 +2763,7 @@ impl App {
             SLEEP => self.count_down(),
             SHADE => self.shade(),
             CROSS => self.cross(),
+            SPEAKER => self.change_speakers(),
             LEFT => self.part(),
             SLIM => self.slim(),
             RENEW => self.ask_newer(false),
@@ -2939,6 +2935,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         dpi,
         look: Look::new(None, 1, 1),
         accent: 0,
+        group: Group::Look,
         theme: color::saved_theme(saved),
         glass: None,
         strength: saved_glass(saved).1,
@@ -3035,6 +3032,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         over: false,
         play_no: 0,
         device: None,
+        tries: 0,
         player: None,
         buf: None,
         ahead: None,

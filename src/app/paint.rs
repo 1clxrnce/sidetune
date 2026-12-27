@@ -608,12 +608,12 @@ impl App {
         c.round(Rc { w: (line.w as f32 * self.progress()) as i32, ..line }, 1.0, self.look.accent, 1.0);
     }
 
-    /// Three buttons to choose from: what each says, and if it's the one.
-    pub(super) fn paint_three(&self, c: &mut Canvas, buttons: [(Hit, &str, bool); 3]) {
-        let [first, _, last] = buttons.map(|b| self.place(b.0));
+    /// Buttons side by side to choose from: what each says, and if it's the one.
+    pub(super) fn paint_choice(&self, c: &mut Canvas, buttons: &[(Hit, &str, bool)]) {
+        let [Some(first), Some(last)] = [buttons.first(), buttons.last()].map(|b| b.map(|b| self.place(b.0))) else { return };
         let round = first.h as f32 / 2.0;
         c.round(Rc { w: last.x + last.w - first.x, ..first }, round, WHITE, 0.1);
-        for (hit, label, on) in buttons {
+        for &(hit, label, on) in buttons {
             let r = self.place(hit);
             if on {
                 c.round(r, round, self.look.accent, 1.0);
