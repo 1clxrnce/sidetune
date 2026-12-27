@@ -6,40 +6,38 @@ layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (600.0, 600.0) may post: true
 open: processor % and memory:
-2.1  18M 
-SideTune [6283]: 64-bit    Footprint: 18 MB (4096 bytes per page)
+4.0  40M 
+SideTune [2578]: 64-bit    Footprint: 40 MB (4096 bytes per page)
 used it: still running
 layer 25 alpha 1 (1665.0, 0.0, 28.0, 24.0)
-layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
+layer 3 alpha 1 (1902.0, 427.0, 18.0, 166.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
-mouse (1911.0, 510.0) may post: true
+mouse (0.0, 0.0) may post: true
 layer 25 alpha 1 (1665.0, 0.0, 28.0, 24.0)
-layer 3 alpha 1 (397.0, 25.0, 166.0, 18.0)
+layer 3 alpha 1 (1902.0, 427.0, 18.0, 166.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (480.0, 60.0) may post: true
 layer 25 alpha 1 (1665.0, 0.0, 28.0, 24.0)
-layer 3 alpha 1 (397.0, 25.0, 166.0, 18.0)
+layer 3 alpha 1 (1902.0, 427.0, 18.0, 166.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (200.0, 600.0) may post: true
 moved it: still running
 volume and like, before and after the shortcuts:
-volume=0.70
-volume=0.70
 "liked":[{"id":"1E2ihUl6ed4","title":"Bad Habit","artist":"Steve Lacy
 layer 25 alpha 1 (1665.0, 0.0, 28.0, 24.0)
-layer 3 alpha 1 (330.0, 35.0, 300.0, 430.0)
+layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (1679.0, 12.0) may post: true
 layer 25 alpha 1 (1665.0, 0.0, 28.0, 24.0)
-layer 3 alpha 1 (397.0, 25.0, 166.0, 18.0)
+layer 3 alpha 1 (1902.0, 427.0, 18.0, 166.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (1679.0, 12.0) may post: true
 after Quit, this should say gone: GONE
-x=330
-y=35
-edge=top
-top=295
-left=330
+x=3220
+y=590
+edge=right
+top=590
+left=1620
 notch=1.25
 style=full
 glass=medium
@@ -51,9 +49,8 @@ volume=0.80
 even=true
 smooth=0
 light=false
-color=cover
 at rest: processor % and memory:
-1.9  19M-
-SideTune [7698]: 64-bit    Footprint: 19 MB (4096 bytes per page)
+0.4  25M 
+SideTune [3702]: 64-bit    Footprint: 25 MB (4096 bytes per page)
 at rest: still running
        1

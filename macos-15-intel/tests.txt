@@ -1,59 +1,266 @@
-   Compiling sidetune v0.14.0 (/Users/runner/work/sidetune/sidetune)
-    Finished `release` profile [optimized] target(s) in 1m 16s
-     Running unittests src/main.rs (target/release/build/sidetune/094d2fa7f0d478d9/out/sidetune-094d2fa7f0d478d9)
+   Compiling sidetune v0.15.0 (/Users/runner/work/sidetune/sidetune)
+error[E0277]: `std::cell::OnceCell<draw::Stamp>` cannot be shared between threads safely
+   --> src/app/mac.rs:260:68
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |             -----------------                                      ---^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |             |                                                      |
+    |             |                                                      `std::cell::OnceCell<draw::Stamp>` cannot be shared between threads safely
+    |             |                                                      within this `{closure@src/app/mac.rs:260:68: 260:71}`
+    |             required by a bound introduced by this call
+    |
+    = help: within `{closure@src/app/mac.rs:260:68: 260:71}`, the trait `Sync` is not implemented for `std::cell::OnceCell<draw::Stamp>`
+    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::OnceLock` instead
+note: required because it appears within the type `app::App`
+   --> src/app.rs:664:5
+    |
+554 | struct App {
+...
+664 |     cat: OnceCell<Stamp>,
+    |     ^^^^^^^^^^^^^^^^^^^^ required by this field
+    = note: required because it appears within the type `&app::App`
+note: required because `*app` is used within this closure
+   --> src/app/mac.rs:260:77
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |                                                                             ^^^^^^^^^^^^^
+note: required by a bound in `draw::see_through`
+   --> src/draw.rs:613:78
+    |
+613 | pub fn see_through(pixels: &mut [u32], back: impl Fn(usize) -> Option<u32> + Sync, much: f32, under: u32) {
+    |                                                                              ^^^^ required by this bound in `see_through`
 
-running 51 tests
-test app::color::tests::a_color_is_kept_as_it_was ... ok
-test app::edge::tests::long_titles_lose_what_was_added ... ok
-test app::tests::docks_where_it_is_dropped ... ok
-test app::tests::leaves_only_when_the_mouse_is_really_away ... ok
-test app::tests::older_settings_still_say_if_its_glass ... ok
-test app::tests::reads_settings_of_older_versions ... ok
-test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
-test draw::tests::a_see_through_picture_looks_the_same_in_front_of_the_dark ... ok
-test draw::tests::accent_follows_the_cover ... ok
-test draw::tests::colors_come_back_from_their_hue ... ok
-test glass::tests::notices_changes_around_it_but_not_itself ... ok
-test glass::tests::shows_what_is_behind_it ... ok
-test draw::tests::text_stays_readable_on_any_cover ... ok
-test glass::tests::the_notch_stays_readable_and_calms_down ... ok
-test history::tests::keeps_the_latest_songs_once ... ok
-test history::tests::shows_each_artist_once_and_learns_who_they_are ... ok
-test library::tests::a_backup_only_adds ... ok
-test glass::tests::takes_the_colours_of_the_album ... ok
-test library::tests::comes_back_as_it_was ... ok
-test library::tests::names_numbers_and_likes ... ok
-test library::tests::reads_files_of_other_versions ... ok
-test library::tests::a_damaged_file_is_kept_and_the_copy_used ... ok
-test app::color::tests::text_can_be_read_on_every_theme ... ok
-test meter::tests::a_beat_fades ... ok
-test meter::tests::tells_pitches_apart_and_leaves_the_sound_alone ... ok
-test notch::tests::bars_show_a_beat_in_quiet_songs_too ... ok
-test notch::tests::everything_has_its_place ... ok
-test notch::tests::gets_from_every_state_to_every_other ... ok
-test library::tests::the_latest_change_wins ... ok
-test notch::tests::springs_dont_mind_how_often_the_screen_redraws ... ok
-test queue::tests::a_click_keeps_what_the_user_added ... ok
-test queue::tests::a_repeated_playlist_starts_over ... ok
-test queue::tests::a_song_that_was_coming_anyway_moves_up ... ok
-test queue::tests::added_songs_can_be_moved_removed_and_put_back ... ok
-test queue::tests::after_the_playlist_come_similar_songs ... ok
-test queue::tests::comes_back_from_a_file ... ok
-test queue::tests::jumping_ahead_skips_only_what_was_automatic ... ok
-test queue::tests::more_songs_of_the_same_artist ... ok
-test queue::tests::next_and_previous_follow_the_queue ... ok
-test queue::tests::shuffle_plays_every_song_once ... ok
-test queue::tests::the_history_stays_short ... ok
-test update::tests::a_swap_that_fails_changes_nothing ... ok
-test update::tests::only_newer_versions_count ... ok
-test update::tests::reads_the_list_of_checksums ... ok
-test voice::tests::changes_places ... ok
-test voice::tests::evens_out ... ok
-test voice::tests::leaves_usual_songs_alone ... ok
-test voice::tests::never_crackles ... ok
-test library::tests::what_cant_be_opened_isnt_overwritten ... ok
-test notch::tests::its_picture_is_what_windows_wants ... ok
-test glass::tests::text_stays_readable_on_any_glass ... ok
+error[E0277]: `std::cell::RefCell<Vec<(app::Hit, i32, i32)>>` cannot be shared between threads safely
+   --> src/app/mac.rs:260:68
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |             -----------------                                      ---^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |             |                                                      |
+    |             |                                                      `std::cell::RefCell<Vec<(app::Hit, i32, i32)>>` cannot be shared between threads safely
+    |             |                                                      within this `{closure@src/app/mac.rs:260:68: 260:71}`
+    |             required by a bound introduced by this call
+    |
+    = help: within `{closure@src/app/mac.rs:260:68: 260:71}`, the trait `Sync` is not implemented for `std::cell::RefCell<Vec<(app::Hit, i32, i32)>>`
+    = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` instead
+note: required because it appears within the type `app::App`
+   --> src/app.rs:746:5
+    |
+554 | struct App {
+...
+746 |     by_spots: RefCell<Vec<(Hit, i32, i32)>>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this field
+    = note: required because it appears within the type `&app::App`
+note: required because `*app` is used within this closure
+   --> src/app/mac.rs:260:77
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |                                                                             ^^^^^^^^^^^^^
+note: required by a bound in `draw::see_through`
+   --> src/draw.rs:613:78
+    |
+613 | pub fn see_through(pixels: &mut [u32], back: impl Fn(usize) -> Option<u32> + Sync, much: f32, under: u32) {
+    |                                                                              ^^^^ required by this bound in `see_through`
 
-test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 10.95s
+error[E0277]: `*mut c_void` cannot be shared between threads safely
+   --> src/app/mac.rs:260:68
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |             -----------------                                      ---^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |             |                                                      |
+    |             |                                                      `*mut c_void` cannot be shared between threads safely
+    |             |                                                      within this `{closure@src/app/mac.rs:260:68: 260:71}`
+    |             required by a bound introduced by this call
+    |
+   ::: src/mac.rs:25
+    |
+ 25 | macro_rules! handles {
+    |
+    = help: within `{closure@src/app/mac.rs:260:68: 260:71}`, the trait `Sync` is not implemented for `*mut c_void`
+note: required because it appears within the type `mac::HWND`
+   --> src/mac.rs:28:26
+    |
+ 28 |         pub struct $name(pub *mut c_void);
+    |                          ^^^^^^^^^^^^^^^ required by this field
+...
+ 43 | handles!(HWND HMONITOR HDC);
+    | --------------------------- in this macro invocation
+note: required because it appears within the type `app::App`
+   --> src/app.rs:555:5
+    |
+554 | struct App {
+555 |     hwnd: HWND,
+    |     ^^^^^^^^^^ required by this field
+556 |     edit: HWND,
+    |     ^^^^^^^^^^ required by this field
+557 |     tab: HWND,
+    |     ^^^^^^^^^ required by this field
+...
+636 |     before: HWND,
+    |     ^^^^^^^^^^^^ required by this field
+    = note: required because it appears within the type `&app::App`
+note: required because `*app` is used within this closure
+   --> src/app/mac.rs:260:77
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |                                                                             ^^^^^^^^^^^^^
+note: required by a bound in `draw::see_through`
+   --> src/draw.rs:613:78
+    |
+613 | pub fn see_through(pixels: &mut [u32], back: impl Fn(usize) -> Option<u32> + Sync, much: f32, under: u32) {
+    |                                                                              ^^^^ required by this bound in `see_through`
 
+error[E0277]: `UnsafeCell<PhantomData<(*const UnsafeCell<()>, PhantomPinned)>>` cannot be shared between threads safely
+   --> src/app/mac.rs:260:68
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |             -----------------                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `UnsafeCell<PhantomData<(*const UnsafeCell<()>, PhantomPinned)>>` cannot be shared between threads safely
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: within `CGContext`, the trait `Sync` is not implemented for `UnsafeCell<PhantomData<(*const UnsafeCell<()>, PhantomPinned)>>`
+note: required because it appears within the type `CGContext`
+   --> /Users/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/objc2-core-graphics-0.3.2/src/generated/CGContext.rs:16:12
+    |
+ 16 | pub struct CGContext {
+    |            ^^^^^^^^^
+    = note: required for `CFRetained<CGContext>` to implement `Sync`
+note: required because it appears within the type `system::Canvas`
+   --> src/draw/mac.rs:234:5
+    |
+231 | pub struct Canvas {
+...
+234 |     to: CFRetained<CGContext>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this field
+note: required because it appears within the type `std::option::Option<system::Canvas>`
+   --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/option.rs:598:9
+note: required because it appears within the type `notch::Notch`
+   --> src/notch.rs:287:5
+    |
+270 | pub struct Notch {
+...
+287 |     canvas: Option<Canvas>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^ required by this field
+note: required because it appears within the type `app::App`
+   --> src/app.rs:642:5
+    |
+554 | struct App {
+...
+642 |     notch: Notch,
+    |     ^^^^^^^^^^^^ required by this field
+    = note: required because it appears within the type `&app::App`
+note: required because `*app` is used within this closure
+   --> src/app/mac.rs:260:77
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |                                                                             ^^^^^^^^^^^^^
+note: required by a bound in `draw::see_through`
+   --> src/draw.rs:613:78
+    |
+613 | pub fn see_through(pixels: &mut [u32], back: impl Fn(usize) -> Option<u32> + Sync, much: f32, under: u32) {
+    |                                                                              ^^^^ required by this bound in `see_through`
+
+error[E0277]: `UnsafeCell<u32>` cannot be shared between threads safely
+   --> src/app/mac.rs:260:68
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |             -----------------                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `UnsafeCell<u32>` cannot be shared between threads safely
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: within `[UnsafeCell<u32>]`, the trait `Sync` is not implemented for `UnsafeCell<u32>`
+    = note: required because it appears within the type `[UnsafeCell<u32>]`
+    = note: required for `boxed::BoxRaw<[UnsafeCell<u32>]>` to implement `Sync`
+note: required because it appears within the type `Box<[UnsafeCell<u32>]>`
+   --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/alloc/src/boxed.rs:308:11
+note: required because it appears within the type `system::Canvas`
+   --> src/draw/mac.rs:233:5
+    |
+231 | pub struct Canvas {
+232 |     /// Its pixels, which `to` draws into as well.
+233 |     bits: Box<[std::cell::UnsafeCell<u32>]>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this field
+note: required because it appears within the type `std::option::Option<system::Canvas>`
+   --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/option.rs:598:9
+note: required because it appears within the type `notch::Notch`
+   --> src/notch.rs:287:5
+    |
+270 | pub struct Notch {
+...
+287 |     canvas: Option<Canvas>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^ required by this field
+note: required because it appears within the type `app::App`
+   --> src/app.rs:642:5
+    |
+554 | struct App {
+...
+642 |     notch: Notch,
+    |     ^^^^^^^^^^^^ required by this field
+    = note: required because it appears within the type `&app::App`
+note: required because `*app` is used within this closure
+   --> src/app/mac.rs:260:77
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |                                                                             ^^^^^^^^^^^^^
+note: required by a bound in `draw::see_through`
+   --> src/draw.rs:613:78
+    |
+613 | pub fn see_through(pixels: &mut [u32], back: impl Fn(usize) -> Option<u32> + Sync, much: f32, under: u32) {
+    |                                                                              ^^^^ required by this bound in `see_through`
+
+error[E0277]: `*const UnsafeCell<()>` cannot be sent between threads safely
+   --> src/app/mac.rs:260:68
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |             -----------------                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `*const UnsafeCell<()>` cannot be sent between threads safely
+    |             |
+    |             required by a bound introduced by this call
+    |
+    = help: within `CGContext`, the trait `Send` is not implemented for `*const UnsafeCell<()>`
+    = note: required because it appears within the type `(*const UnsafeCell<()>, PhantomPinned)`
+note: required because it appears within the type `PhantomData<(*const UnsafeCell<()>, PhantomPinned)>`
+   --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/marker.rs:811:11
+note: required because it appears within the type `UnsafeCell<PhantomData<(*const UnsafeCell<()>, PhantomPinned)>>`
+   --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/cell.rs:2313:11
+note: required because it appears within the type `CGContext`
+   --> /Users/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/objc2-core-graphics-0.3.2/src/generated/CGContext.rs:16:12
+    |
+ 16 | pub struct CGContext {
+    |            ^^^^^^^^^
+    = note: required for `CFRetained<CGContext>` to implement `Sync`
+note: required because it appears within the type `system::Canvas`
+   --> src/draw/mac.rs:234:5
+    |
+231 | pub struct Canvas {
+...
+234 |     to: CFRetained<CGContext>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this field
+note: required because it appears within the type `std::option::Option<system::Canvas>`
+   --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/option.rs:598:9
+note: required because it appears within the type `notch::Notch`
+   --> src/notch.rs:287:5
+    |
+270 | pub struct Notch {
+...
+287 |     canvas: Option<Canvas>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^ required by this field
+note: required because it appears within the type `app::App`
+   --> src/app.rs:642:5
+    |
+554 | struct App {
+...
+642 |     notch: Notch,
+    |     ^^^^^^^^^^^^ required by this field
+    = note: required because it appears within the type `&app::App`
+note: required because `*app` is used within this closure
+   --> src/app/mac.rs:260:77
+    |
+260 |             draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+    |                                                                             ^^^^^^^^^^^^^
+note: required by a bound in `draw::see_through`
+   --> src/draw.rs:613:78
+    |
+613 | pub fn see_through(pixels: &mut [u32], back: impl Fn(usize) -> Option<u32> + Sync, much: f32, under: u32) {
+    |                                                                              ^^^^ required by this bound in `see_through`
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `sidetune` (bin "sidetune" test) due to 6 previous errors
