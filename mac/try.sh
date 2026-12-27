@@ -2,7 +2,7 @@
 # Opens SideTune.app with a few songs, uses it, and takes pictures. For GitHub's Macs: it
 # replaces the songs of whoever runs it. With "sharp" it only looks at how it's drawn, with
 # "slides" (or a name like it) at how smooth the slides are, with "sound" at what it does when
-# headphones connect, and with "update" it lets an old copy in Applications update itself.
+# headphones connect, with "words" at the lyrics on the notch, and with "update" it lets an old copy in Applications update itself.
 cd "$(dirname "$0")/.."
 out=pictures/$1; mkdir -p $out
 data="$HOME/Library/Application Support/SideTune"
@@ -116,8 +116,7 @@ options() {
   # The big cover, and the words.
   ./hand click p 246 29; sleep .5; ./hand click p 74 73; sleep .4; ./hand click p 256 117; sleep 2; shot 86-big-chosen
   ./hand click p 246 29; sleep .8; shot 87-big; ./hand click p 186 408; sleep 5; shot 88-words
-  # The words on the notch, while the player is away.
-  ./hand click p 246 29; sleep .5; ./hand click p 198 73; sleep .4; ./hand click p 150 269; sleep .4; shot 89-notch-lyrics; ./hand move n 0 0; sleep 6; shot 90-notch-words; sleep 4; shot 91-notch-words
+  ./hand click p 246 29; sleep .5; ./hand click p 198 73; sleep .4; ./hand click p 150 269; sleep .4; shot 89-notch-lyrics
   grep -e cover= -e lyrics= "$data/settings.ini"; end "options"; quit
 }
 
@@ -138,6 +137,17 @@ sound() {
   echo "paused, then headphones, then play"; ./hand click p 150 368; sleep .5; ./sound use "$pods"; sleep 1.5; ./hand click p 150 368; sleep 1.5; ./sound who $app
   echo "paused for long"; ./hand click p 150 368; sleep 33; ./sound who $app; ./sound use Speakers; sleep 1; ./hand click p 150 368; sleep 2; ./sound who $app; shot 93-again
   end "sound"; quit; ./sound drop Speakers; [ "$pods" = Pods ] && ./sound drop Pods
+}
+
+# What's sung, on the notch, while a song "plays" and the player is away.
+words() {
+  for edge in right top left; do
+    start words "edge=$edge
+notchlyrics=true"
+    ./hand move p 150 160; ./hand click p 150 368; sleep 1; ./hand move s 400 700; sleep 4; shot 95-$edge; sleep 2.5; shot 96-$edge-later; ./hand windows
+    ./hand click n 0 0; sleep 1.5; ./hand move p 150 160; ./hand click p 150 368; sleep .5; ./hand move s 400 700; sleep 2; shot 97-$edge-paused
+    end "words, $edge"; quit
+  done
 }
 
 update() {
@@ -181,6 +191,7 @@ case "$1" in
   sharp) look ;;
   options) options ;;
   sound*) sound ;;
+  words) words ;;
   slides*) slides "$1" ;;
   update) update ;;
   *) use ;;

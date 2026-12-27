@@ -80,6 +80,7 @@ jobs:
           cargo +stable build --release --target $here
           bash mac/bundle.sh target/$here/release/sidetune
           bash mac/try.sh sound
+          bash mac/try.sh words
           git checkout src
 
       # GitHub's Macs have no sharp screen, so this copy draws as if it had one. It also calls
