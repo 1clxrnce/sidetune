@@ -2,7 +2,7 @@
 
 use super::*;
 
-use crate::yt::Card;
+use crate::yt::{Card, Who};
 
 /// How many of an artist's songs their page shows. The rest is one click away.
 const POPULAR: usize = 5;
@@ -89,7 +89,7 @@ impl App {
                 }
                 let mut card = find;
                 if card.id.is_empty() {
-                    card = yt::artists(&card.name)?.into_iter().next().ok_or_else(|| anyhow::anyhow!("Nothing found for this artist"))?;
+                    card = yt::artist_named(&card.name)?;
                 }
                 let mut page = yt::artist(&card.id)?;
                 page.card.id = card.id;
@@ -99,13 +99,81 @@ impl App {
         });
     }
 
-    pub(super) fn go_to_artist(&mut self, song: Song) {
-        self.show_shelf(Kind::Artist, Card { id: song.by, name: song.artist, ..Card::default() });
+    /// Opens the page of one of the song's artists.
+    pub(super) fn go_to_artist(&mut self, song: &Song, i: usize) {
+        if let Some(Who { name, id }) = song.people().into_iter().nth(i) {
+            self.show_shelf(Kind::Artist, Card { id, name, ..Card::default() });
+        }
     }
 
-    /// The song's artist is the one on this page.
-    pub(super) fn at_artist(&self, song: &Song) -> bool {
-        self.open_shelf().is_some_and(|s| s.kind == Kind::Artist && (s.page.card.id == song.by || s.page.card.name == song.artist))
+    /// The song's artists, by their place, without the one whose page this is.
+    pub(super) fn other_artists(&self, song: &Song) -> Vec<Do> {
+        let here = self.open_shelf().filter(|s| s.kind == Kind::Artist && self.page != Page::Home).map(|s| &s.page.card);
+        let is_here = |w: &Who| here.is_some_and(|c| c.id == w.id || c.name == w.name);
+        song.people().iter().enumerate().filter(|(_, w)| !w.name.is_empty() && !is_here(w)).map(|(i, _)| Do::Who(i)).take(MOST_ARTISTS).collect()
+    }
+
+    /// Asks which of the song's artists to go to.
+    pub(super) fn ask_artist(&mut self, song: Song, line: Option<usize>, by: Rc) {
+        let items = self.other_artists(&song);
+        self.show_menu(Topic::Song(song), items, line, by, false);
+    }
+
+    /// Finds out who a song is by, one by one, if that isn't known.
+    pub(super) fn look_up_artists(&self, song: Option<&Song>) {
+        let Some(id) = song.filter(|s| s.crowded()).map(|s| s.id.clone()) else { return };
+        let hwnd = self.hwnd.0 as isize;
+        spawn(move || {
+            if let Ok(song) = yt::song(&id) {
+                post(hwnd, Event::Artists(song));
+            }
+        });
+    }
+
+    /// It's known now who this song is by, wherever it is.
+    pub(super) fn artists_came(&mut self, song: &Song) {
+        self.queue.learn(song);
+        if let Some(Menu { about: Topic::Song(s), .. }) = &mut self.menu {
+            s.learn(song);
+        }
+        if self.history.learn(song) {
+            self.history.save();
+        }
+        if self.library.learn(song) {
+            self.keep();
+        }
+        self.redraw();
+    }
+
+    /// The names under the song's title: what's shown of them, and what can be clicked, with its
+    /// place in the text. Names that don't fit are behind "+2 more".
+    pub(super) fn names(song: &Song, room: i32, wide: impl Fn(&str) -> i32) -> (String, Vec<(Hit, i32, i32)>) {
+        let text = &song.artist;
+        let (mut ends, mut from) = (vec![], 0);
+        for w in &song.who {
+            let Some(at) = text[from..].find(&w.name).map(|at| from + at) else { break };
+            from = at + w.name.len();
+            ends.push((at, from));
+        }
+        let (all, whole) = (ends.len(), wide(text));
+        if all < 2 || all < song.who.len() {
+            return (text.clone(), vec![(Hit::By(0), 0, whole.min(room))]);
+        }
+        let (mut shown, mut fit) = (text.clone(), all);
+        while wide(&shown) > room {
+            fit -= 1;
+            if fit == 0 {
+                // Not even one fits.
+                return (text.clone(), vec![(Hit::Artists, 0, room)]);
+            }
+            shown = format!("{} +{} more", &text[..ends[fit - 1].1], all - fit);
+        }
+        let spot = |hit, from: usize, to: usize| (hit, wide(&shown[..from]), wide(&shown[..to]) - wide(&shown[..from]));
+        let mut spots: Vec<_> = ends[..fit].iter().enumerate().map(|(i, e)| spot(Hit::By(i), e.0, e.1)).collect();
+        if fit < all {
+            spots.push(spot(Hit::Artists, ends[fit - 1].1 + 1, shown.len()));
+        }
+        (shown, spots)
     }
 
     /// The page has come.
@@ -247,5 +315,29 @@ impl Shelf {
 
     pub(super) fn loading(&self) -> bool {
         self.loading
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_name_is_a_link() {
+        let song = |artist: &str, who: &[(&str, &str)]| Song { artist: artist.into(), by: "UCa".into(), who: who.iter().map(|w| Who { name: w.0.into(), id: w.1.into() }).collect(), ..Song::default() };
+        // (Every letter is 1 wide.)
+        let names = |s: &Song, room| App::names(s, room, |t| t.chars().count() as i32);
+        let four = song("Snoop, Tori, Satoshi & Ado", &[("Snoop", "UCa"), ("Tori", "UCb"), ("Satoshi", ""), ("Ado", "UCd")]);
+        assert_eq!(names(&four, 26), (four.artist.clone(), vec![(Hit::By(0), 0, 5), (Hit::By(1), 7, 4), (Hit::By(2), 13, 7), (Hit::By(3), 23, 3)]));
+        assert_eq!(names(&four, 25), ("Snoop, Tori +2 more".into(), vec![(Hit::By(0), 0, 5), (Hit::By(1), 7, 4), (Hit::Artists, 12, 7)]));
+        assert_eq!(names(&four, 13), ("Snoop +3 more".into(), vec![(Hit::By(0), 0, 5), (Hit::Artists, 6, 7)]));
+        assert_eq!(names(&four, 12), (four.artist.clone(), vec![(Hit::Artists, 0, 12)]));
+        // One name inside another, and one artist whose name looks like several.
+        let two = song("Ado & Adora", &[("Ado", "UCa"), ("Adora", "UCb")]);
+        assert_eq!(names(&two, 99).1, [(Hit::By(0), 0, 3), (Hit::By(1), 6, 5)]);
+        let one = song("Earth, Wind & Fire", &[("Earth, Wind & Fire", "UCa")]);
+        assert_eq!(names(&one, 99).1, [(Hit::By(0), 0, 18)]);
+        // Not looked up yet, and too long.
+        assert_eq!(names(&song("A & B", &[]), 4), ("A & B".into(), vec![(Hit::By(0), 0, 4)]));
     }
 }

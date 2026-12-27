@@ -61,6 +61,11 @@ impl History {
         self.songs.retain(|s| s.id != id);
     }
 
+    /// It's known now who this song is by, one by one.
+    pub fn learn(&mut self, song: &Song) -> bool {
+        self.songs.iter_mut().fold(false, |news, s| s.learn(song) || news)
+    }
+
     fn artist_of(&self, song: &Song) -> Option<&Card> {
         self.artists.iter().find(|a| if song.by.is_empty() { a.name == song.artist } else { a.id == song.by })
     }
@@ -92,7 +97,7 @@ impl History {
     pub fn faces(&self, most: usize) -> Vec<Card> {
         let mut faces: Vec<Card> = vec![];
         for s in self.songs.iter().filter(|s| !s.artist.is_empty()) {
-            let card = self.artist_of(s).cloned().unwrap_or_else(|| Card { id: s.by.clone(), name: s.artist.clone(), thumb: s.thumb.clone(), ..Card::default() });
+            let card = self.artist_of(s).cloned().unwrap_or_else(|| Card { id: s.by.clone(), name: s.lead().name, thumb: s.thumb.clone(), ..Card::default() });
             if !faces.iter().any(|f| if f.id.is_empty() || card.id.is_empty() { f.name == card.name } else { f.id == card.id }) {
                 faces.push(card);
                 if faces.len() == most {

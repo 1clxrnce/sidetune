@@ -242,6 +242,11 @@ impl Library {
         self.liked.is_empty() && self.playlists.is_empty()
     }
 
+    /// It's known now who this song is by, one by one.
+    pub fn learn(&mut self, song: &Song) -> bool {
+        self.liked.iter_mut().chain(self.playlists.iter_mut().flat_map(|p| &mut p.songs)).fold(false, |news, s| s.learn(song) || news)
+    }
+
     pub fn likes(&self, id: &str) -> bool {
         self.liked.iter().any(|s| s.id == id)
     }

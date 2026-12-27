@@ -240,6 +240,11 @@ impl Queue {
         }
     }
 
+    /// It's known now who this song is by, one by one.
+    pub fn learn(&mut self, song: &Song) {
+        self.all.iter_mut().map(|e| &mut e.song).chain(&mut self.list).for_each(|s| _ = s.learn(song));
+    }
+
     /// Makes sure that a queue read from a file makes sense.
     pub fn mend(&mut self) {
         let (at, mut i, mut gone) = (self.at, 0, 0);

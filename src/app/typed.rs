@@ -170,7 +170,7 @@ impl App {
             let hwnd = self.hwnd.0 as isize;
             spawn(move || {
                 let card = if song.by.is_empty() {
-                    yt::artists(&song.artist).ok().and_then(|a| a.into_iter().next())
+                    yt::artist_named(&song.lead().name).ok()
                 } else {
                     yt::artist(&song.by).ok().map(|page| Card { id: song.by.clone(), ..page.card })
                 };

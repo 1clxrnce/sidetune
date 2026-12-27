@@ -90,6 +90,8 @@ const MANY_FACES: usize = 5;
 const MINI: i32 = 56;
 const MENU: i32 = 210;
 const ITEM: i32 = 34;
+/// How many of a song's artists a menu has room for.
+const MOST_ARTISTS: usize = 10;
 
 const TEXT: u32 = 0xf4f5f8;
 /// Less important text on the notch.
@@ -155,6 +157,8 @@ enum Event {
     Linked(u64, bool, Result<Song>),
     /// Who a song that was played is by.
     Face(Song, Card),
+    /// The same for a song by several artists.
+    Artists(Song),
     /// The page of an artist, an album or a playlist, and then all of its songs.
     Shelf(u32, Result<yt::Shelf>),
     Every(u32, Vec<Song>),
@@ -208,7 +212,9 @@ enum Hit {
     /// For the song playing: the heart, the button for adding it to a playlist, and who it's by.
     Like,
     AddTo,
-    By,
+    By(usize),
+    /// The names that don't fit.
+    Artists,
     Shuffle,
     Repeat,
     Prev,
@@ -396,6 +402,8 @@ enum Do {
     Forget,
     ForgetAll,
     Artist,
+    /// One of the song's artists, by their place.
+    Who(usize),
     PlayAll,
     EnqueueAll,
     Rename,
@@ -720,8 +728,8 @@ struct App {
     fails: u32,
     auto: bool,
     art: Option<Box<Cover>>,
-    /// How wide the artist's name is under the song's title.
-    by_wide: Cell<i32>,
+    /// Where the artists' names are under the song's title: from where, and how wide.
+    by_spots: RefCell<Vec<(Hit, i32, i32)>>,
 
     volume: f32,
     muted: bool,
@@ -1057,9 +1065,9 @@ impl App {
             Hit::Volume if song => self.rc(96, 398, WIDTH - 96 - 96, 20),
             Hit::AddTo if song => self.rc(WIDTH - 64 - 28, 394, 28, 28),
             Hit::Repeat if song => self.rc(WIDTH - 28 - 28, 394, 28, 28),
-            Hit::By if song && self.trouble.is_empty() => {
-                let w = self.by_wide.get().min(self.px(WIDTH - 40));
-                Rc { x: (self.px(WIDTH) - w) / 2, w, ..self.rc(0, 292, 0, 20) }
+            Hit::By(_) | Hit::Artists if song && self.trouble.is_empty() => {
+                let spots = self.by_spots.borrow();
+                spots.iter().find(|s| s.0 == hit).map_or(Rc::default(), |&(_, x, w)| Rc { x: x - self.px(3), w: w + self.px(6), ..self.rc(0, 292, 0, 20) })
             }
             Hit::Like if song => self.rc(24, 350, 36, 36),
             Hit::Queue if song => self.rc(WIDTH - 24 - 36, 350, 36, 36),
@@ -1099,8 +1107,9 @@ impl App {
         if let Some(m) = &self.menu {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
-        let controls = [Toast, Clear, Field, Home, Library, More, Quit, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
-        if let Some(h) = controls.into_iter().find(|&h| self.place(h).has(x, y)) {
+        let controls = [Toast, Clear, Field, Home, Library, More, Quit, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, Shuffle, Repeat, Mini];
+        let names = self.by_spots.borrow();
+        if let Some(h) = controls.into_iter().chain(names.iter().map(|s| s.0)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
         if self.on_options() {
@@ -1860,6 +1869,7 @@ impl App {
             self.base = self.pos;
             self.name_windows();
             self.fetch_art();
+            self.look_up_artists(self.song());
         }
     }
 
@@ -1906,6 +1916,7 @@ impl App {
         });
         self.name_windows();
         self.fetch_art();
+        self.look_up_artists(self.song());
         self.load(Duration::ZERO);
         self.refill();
         self.remember(false);
@@ -2188,6 +2199,7 @@ impl App {
                 self.history.save();
                 self.redraw();
             }
+            Event::Artists(song) => self.artists_came(&song),
             Event::Shelf(no, page) => self.shelf_came(no, page),
             Event::Every(no, songs) => self.every_came(no, songs),
             Event::Thumb(url, picture) => {
@@ -2314,9 +2326,15 @@ impl App {
                     self.play_all(place, true);
                 }
             }
-            Hit::By => {
+            Hit::By(i) => {
                 if let Some(s) = self.song().cloned() {
-                    self.go_to_artist(s);
+                    self.go_to_artist(&s, i);
+                }
+            }
+            Hit::Artists => {
+                let by = self.place(Hit::Artists);
+                if let Some(s) = self.song().cloned() {
+                    self.ask_artist(s, None, by);
                 }
             }
             Hit::Shuffle => self.shuffle(),
@@ -2473,9 +2491,10 @@ impl App {
         if self.lately() || self.page == Page::Songs(Place::Recent) {
             items.push(Do::Forget);
         }
-        if !song.artist.is_empty() && !self.at_artist(&song) {
+        if !self.other_artists(&song).is_empty() {
             items.push(Do::Artist);
         }
+        self.look_up_artists(Some(&song));
         self.show_menu(Topic::Song(song), items, Some(n), by, button);
         true
     }
@@ -2519,7 +2538,12 @@ impl App {
             }
             (Do::Forget, Topic::Song(s)) => self.forget(Some(&s.id)),
             (Do::ForgetAll, _) => self.forget(None),
-            (Do::Artist, Topic::Song(s)) => self.go_to_artist(s),
+            (Do::Artist, Topic::Song(s)) => match self.other_artists(&s)[..] {
+                [Do::Who(only)] => self.go_to_artist(&s, only),
+                // (In the same place.)
+                _ => self.ask_artist(s, menu.line, Rc { y: menu.spot.y - self.px(2), h: 0, ..menu.spot }),
+            },
+            (Do::Who(i), Topic::Song(s)) => self.go_to_artist(&s, i),
             (Do::PlayAll, Topic::Playlist(no)) => self.play_all(Place::Playlist(no), false),
             (Do::EnqueueAll, Topic::Playlist(no)) => self.enqueue(self.kept(Place::Playlist(no)).to_vec(), false),
             (Do::Rename, Topic::Playlist(no)) => self.ask_name(Naming::Rename(no)),
@@ -3020,7 +3044,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         first_artist: false,
         shelves: vec![],
         last_shelf: 0,
-        by_wide: Cell::new(0),
+        by_spots: RefCell::default(),
         searching: false,
         note: None,
         found_at: 0.0,

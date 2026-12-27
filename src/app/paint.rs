@@ -170,13 +170,23 @@ impl App {
 
         c.text(&song.title, self.rc(20, 269, WIDTH - 40, 24), f.title, TEXT, Align::Center);
         let (about, color) = self.about();
-        self.by_wide.set(c.width(about, f.small) + self.px(12));
-        // (It leads to the artist.)
-        let on = self.hover == Hit::By;
-        c.text(about, self.rc(20, 293, WIDTH - 40, 18), f.small, if on { TEXT } else { color }, Align::Center);
-        if on {
-            let r = self.place(Hit::By);
-            c.round(Rc { x: r.x + self.px(6), y: r.y + r.h - self.px(3), w: r.w - self.px(12), h: 1 }, 0.0, TEXT, 0.7);
+        let line = self.rc(20, 293, WIDTH - 40, 18);
+        if self.trouble.is_empty() {
+            // (Every name leads to that artist.)
+            let (names, mut spots) = App::names(song, line.w, |t| c.width(t, f.small));
+            let left = line.x + (line.w - c.width(&names, f.small)).max(0) / 2;
+            spots.iter_mut().for_each(|s| s.1 += left);
+            c.text(&names, line, f.small, color, Align::Center);
+            if let Some(&(_, x, w)) = spots.iter().find(|s| s.0 == self.hover) {
+                let over = Rc { x, w, ..line };
+                c.clip(Some(over));
+                c.text(&names, line, f.small, TEXT, Align::Center);
+                c.clip(None);
+                c.round(Rc { y: line.y + line.h - self.px(2), h: 1, ..over }, 0.0, TEXT, 0.7);
+            }
+            *self.by_spots.borrow_mut() = spots;
+        } else {
+            c.text(about, line, f.small, color, Align::Center);
         }
 
         let dragging = self.drag == Some(Hit::Bar);
@@ -529,6 +539,9 @@ impl App {
                 c.round(Rc { x: r.x + self.px(6), w: r.w - self.px(12), ..r }, self.px(8) as f32, WHITE, 0.12);
             }
             let liked = matches!(&menu.about, Topic::Song(s) if self.library.likes(&s.id));
+            let several = matches!(&menu.about, Topic::Song(s) if s.people().len() > 1);
+            let name = |i: usize| if let Topic::Song(s) = &menu.about { s.people().into_iter().nth(i).map(|w| w.name) } else { None };
+            let one = if let Do::Who(i) = item { name(*i).unwrap_or_default() } else { String::new() };
             let (icon, label) = match item {
                 Do::PlayNext => ("\u{e893}", "Play next"),
                 Do::Enqueue | Do::EnqueueAll => ("\u{e90b}", "Add to queue"),
@@ -539,7 +552,9 @@ impl App {
                 Do::TakeOut(..) => ("\u{e711}", "Remove from this playlist"),
                 Do::Forget => ("\u{e711}", "Remove from this list"),
                 Do::ForgetAll => ("\u{e74d}", "Clear the list"),
+                Do::Artist if several => ("\u{e77b}", "Go to artist…"),
                 Do::Artist => ("\u{e77b}", "Go to artist"),
+                Do::Who(_) => ("\u{e77b}", one.as_str()),
                 Do::PlayAll => ("\u{e768}", "Play"),
                 Do::Rename => ("\u{e70f}", "Rename"),
                 Do::Delete if menu.sure => ("\u{e74d}", "Click again to delete"),

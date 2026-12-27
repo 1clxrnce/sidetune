@@ -28,9 +28,52 @@ pub struct Song {
     /// How long it is, or 0 if that isn't known yet.
     pub secs: u32,
     pub thumb: String,
-    /// The artist's page.
+    /// The artist's page. The first one's, if there are several.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub by: String,
+    /// The artists one by one, if their names look like several.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub who: Vec<Who>,
+}
+
+/// One of a song's artists.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Who {
+    pub name: String,
+    /// Their page, if they have one.
+    pub id: String,
+}
+
+impl Song {
+    /// Everyone it's by.
+    pub fn people(&self) -> Vec<Who> {
+        if self.who.is_empty() { vec![Who { name: self.artist.clone(), id: self.by.clone() }] } else { self.who.clone() }
+    }
+
+    /// The one whose page is `by`, or else the first.
+    pub fn lead(&self) -> Who {
+        let mut all = self.people();
+        let i = all.iter().position(|w| w.id == self.by).unwrap_or(0);
+        all.swap_remove(i)
+    }
+
+    /// It could be by several artists, but that hasn't been looked up. (Songs saved by older versions
+    /// only have the first one's page.)
+    pub fn crowded(&self) -> bool {
+        self.who.is_empty() && several(&self.artist)
+    }
+
+    /// Takes over who this song is by.
+    pub fn learn(&mut self, from: &Song) -> bool {
+        let news = self.id == from.id && self.crowded() && !from.artist.is_empty();
+        if news {
+            (self.artist, self.by) = (from.artist.clone(), from.by.clone());
+            // (Even if it's one artist after all, it isn't looked up again.)
+            self.who = if from.who.is_empty() { from.people() } else { from.who.clone() };
+        }
+        news
+    }
 }
 
 /// An artist or an album, as it's listed.
@@ -137,6 +180,15 @@ pub fn search(query: &str) -> Result<Vec<Song>> {
 pub fn artists(query: &str) -> Result<Vec<Card>> {
     let v = music("search", json!({"query": query, "params": ONLY_ARTISTS}))?;
     Ok(all(&v, ROW).into_iter().filter_map(artist_row).collect())
+}
+
+/// The artist with this name, for songs that don't link to them.
+pub fn artist_named(name: &str) -> Result<Card> {
+    let mut found = artists(name)?;
+    let same = found.iter().position(|a| plain(&a.name) == plain(name)).or_else(|| found.iter().position(|a| means(name, &a.name)));
+    // Someone else's page would be worse than none. (Names in other scripts can't be compared.)
+    let i = same.or((!name.is_ascii() && !found.is_empty()).then_some(0)).context("Nothing found for this artist")?;
+    Ok(found.swap_remove(i))
 }
 
 pub fn artist(id: &str) -> Result<Shelf> {
@@ -247,6 +299,33 @@ fn by(v: &Value) -> String {
     v["runs"].as_array().into_iter().flatten().find_map(artist_link).unwrap_or_default().to_owned()
 }
 
+/// These could be the names of several artists. (Or of one: "Earth, Wind & Fire".)
+fn several(names: &str) -> bool {
+    names.contains(", ") || names.contains(" & ")
+}
+
+/// The artists named in a text, one by one, if there could be several.
+fn who(v: &Value) -> Vec<Who> {
+    let runs: Vec<&Value> = v["runs"].as_array().into_iter().flatten().collect();
+    // (Some texts say "Song • " first. The album comes after the artists.)
+    let part = |r: &&Value| r["text"] == " • ";
+    let names = runs.split(part).find(|p| !matches!(p, [one] if one["text"] == "Song")).unwrap_or_default();
+    let text = |r: &Value| r["text"].as_str().unwrap_or_default().to_owned();
+    if !several(&names.iter().map(|r| text(r)).collect::<String>()) {
+        return vec![];
+    }
+    let between = |r: &Value| artist_link(r).is_none() && matches!(text(r).trim(), "," | "&" | "");
+    let mut out = vec![];
+    for r in names.iter().filter(|r| !between(r)) {
+        match artist_link(r) {
+            Some(id) => out.push(Who { name: text(r), id: id.to_owned() }),
+            // (Without links, all names can be in one piece.)
+            None => out.extend(text(r).split(", ").flat_map(|t| t.split(" & ")).filter(|t| !t.trim().is_empty()).map(|t| Who { name: t.trim().to_owned(), id: String::new() })),
+        }
+    }
+    out
+}
+
 fn row_thumb(r: &Value) -> String {
     thumb(&r["thumbnail"]["musicThumbnailRenderer"]["thumbnail"])
 }
@@ -261,6 +340,7 @@ fn search_row(r: &Value) -> Option<Song> {
         secs: parts.iter().rev().find_map(|p| seconds(p)).unwrap_or(0),
         thumb: row_thumb(r),
         by: by(column(r, 1)),
+        who: who(column(r, 1)),
     })
 }
 
@@ -285,6 +365,7 @@ fn list_row(r: &Value) -> Option<Song> {
         secs: seconds(&runs(&r["fixedColumns"][0]["musicResponsiveListItemFixedColumnRenderer"]["text"])).unwrap_or(0),
         thumb: row_thumb(r),
         by: by(column(r, 1)),
+        who: who(column(r, 1)),
     })
 }
 
@@ -319,11 +400,11 @@ fn artist_page(v: &Value) -> Option<Shelf> {
 
 fn album_page(v: &Value) -> Option<Shelf> {
     let head = *all(v, "musicResponsiveHeaderRenderer").first()?;
-    let (artist, page, cover) = (runs(&head["straplineTextOne"]), by(&head["straplineTextOne"]), row_thumb(head));
+    let (artist, page, them, cover) = (runs(&head["straplineTextOne"]), by(&head["straplineTextOne"]), who(&head["straplineTextOne"]), row_thumb(head));
     // The album's own songs don't say what's the same for all of them.
     let songs = all(v, ROW).into_iter().filter_map(list_row).map(|mut s| {
         if s.artist.is_empty() {
-            (s.artist, s.by) = (artist.clone(), page.clone());
+            (s.artist, s.by, s.who) = (artist.clone(), page.clone(), them.clone());
         }
         if s.thumb.is_empty() {
             s.thumb = cover.clone();
@@ -433,6 +514,7 @@ fn radio_row(r: &Value) -> Option<Song> {
         secs: seconds(&runs(&r["lengthText"])).unwrap_or(0),
         thumb: thumb(&r["thumbnail"]),
         by: by(&r["longBylineText"]),
+        who: who(&r["longBylineText"]),
     })
 }
 
@@ -586,6 +668,24 @@ mod tests {
     }
 
     #[test]
+    fn tells_artists_apart() {
+        let run = |text: &str, id: &str| if id.is_empty() { json!({"text": text}) } else { json!({"text": text, "navigationEndpoint": {"browseEndpoint": {"browseId": id}}}) };
+        let read = |runs: &[(&str, &str)]| who(&json!({"runs": runs.iter().map(|r| run(r.0, r.1)).collect::<Vec<_>>()})).into_iter().map(|w| format!("{}={}", w.name, w.id)).collect::<Vec<_>>();
+        assert_eq!(read(&[("Snoop Dogg", "UCa"), (", ", ""), ("Tori Kelly", "UCb"), (" & ", ""), ("Ado", "UCc"), (" • ", ""), ("Up, Down & Up", "MPREd"), (" • ", ""), ("3:51", "")]), ["Snoop Dogg=UCa", "Tori Kelly=UCb", "Ado=UCc"]);
+        assert_eq!(read(&[("Song", ""), (" • ", ""), ("SEGA", "UCa"), (" & ", ""), ("Keitarou Hanada", "")]), ["SEGA=UCa", "Keitarou Hanada="]);
+        assert_eq!(read(&[("Myke Towers, Farruko & Zion", ""), (" • ", ""), ("3:20", "")]), ["Myke Towers=", "Farruko=", "Zion="]);
+        assert_eq!(read(&[("Earth, Wind & Fire", "UCa"), (" • ", ""), ("Spirit", "MPREb")]), ["Earth, Wind & Fire=UCa"]);
+        assert!(read(&[("Ado", "UCa"), (" • ", ""), ("Up, Down & Up", "MPREd")]).is_empty() && read(&[]).is_empty());
+
+        // A song saved by an older version.
+        let mut old: Song = serde_json::from_str(r#"{"id": "x", "artist": "A & B", "by": "UCa"}"#).unwrap();
+        let new = Song { who: vec![Who { name: "A".into(), id: "UCa".into() }, Who { name: "B".into(), id: "UCb".into() }], ..old.clone() };
+        assert!(old.crowded() && old.people().len() == 1 && !old.learn(&Song { id: "y".into(), ..new.clone() }));
+        assert!(old.learn(&new) && old == new && !old.crowded() && !old.learn(&new) && old.people().len() == 2);
+        assert!(!serde_json::to_string(&Song::default()).unwrap().contains("who"));
+    }
+
+    #[test]
     fn knows_when_an_artist_is_meant() {
         for (q, name) in [("ben&ben", "Ben&Ben"), ("ben & ben", "Ben&Ben"), ("moira", "Moira Dela Torre"), ("eraserhead", "Eraserheads"), ("taylor swfit", "Taylor Swift"), ("beyonce", "Beyoncé"), ("rose", "ROSÉ"), ("iu", "IU"), ("米津玄師", "米津玄師")] {
             assert!(means(q, name), "{q}: {name}");
@@ -693,6 +793,9 @@ mod tests {
         let s = song("dQw4w9WgXcQ").unwrap();
         println!("{s:?}");
         assert!(s.artist == "Rick Astley" && s.secs > 200 && s.by.starts_with("UC"));
+        assert!(artist_named("Farruko").unwrap().name == "Farruko" && artist_named("zxqwvkjhgfdpoiu").is_err());
+        let many = song("rq1SZnr-q1o").unwrap();
+        assert!(many.who.len() == 4 && many.people().iter().all(|w| w.id.starts_with("UC") && many.artist.contains(&w.name)), "{many:?}");
         let p = playlist("PLU_O2trV7TDCISxt7rHHlTKcAHyZ-DESd").unwrap();
         println!("{}: {} songs, {:?}", p.card.name, p.songs.len(), p.songs[0]);
         assert!(p.card.name.contains("Taylor Swift") && p.songs.len() > 30 && p.all.is_none() && p.songs.iter().all(|s| s.secs > 0 && !s.artist.is_empty()));

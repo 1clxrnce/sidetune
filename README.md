@@ -120,8 +120,8 @@ on a Mac, and the icon beside the clock is the music note in the menu bar.
 | Click + beside a playlist's name | Keep a playlist from a link in your library |
 | Click an artist | See their popular songs, all songs, albums and singles |
 | Click a result, or ↓ ↑ then Enter | Play it |
-| Right-click a song, or click its ⋯ | Play it next, add it to the queue or a playlist, like it, or go to its artist |
-| Click the artist's name under the song playing | Go to the artist |
+| Right-click a song, or click its ⋯ | Play it next, add it to the queue or a playlist, like it, or go to its artists |
+| Click an artist's name under the song playing | Go to that artist |
 | Click the arrows in the bottom corners of the song's page | Shuffle; repeat the list, or only this song |
 | Click a heart | Like the song, or stop liking it |
 | Click the books at the top | Open your library: liked songs, what you played last, and playlists |
