@@ -1,5 +1,5 @@
    Compiling sidetune v0.13.0 (/Users/runner/work/sidetune/sidetune)
-    Finished `release` profile [optimized] target(s) in 29.55s
+    Finished `release` profile [optimized] target(s) in 44.03s
      Running unittests src/main.rs (target/release/build/sidetune/c70d68722ff5291b/out/sidetune-c70d68722ff5291b)
 
 running 51 tests
@@ -10,9 +10,9 @@ test app::tests::leaves_only_when_the_mouse_is_really_away ... ok
 test app::tests::older_settings_still_say_if_its_glass ... ok
 test app::tests::reads_settings_of_older_versions ... ok
 test draw::tests::a_see_through_picture_looks_the_same_in_front_of_the_dark ... ok
+test draw::tests::accent_follows_the_cover ... ok
 test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
 test draw::tests::colors_come_back_from_their_hue ... ok
-test draw::tests::accent_follows_the_cover ... ok
 test glass::tests::notices_changes_around_it_but_not_itself ... ok
 test glass::tests::shows_what_is_behind_it ... ok
 test draw::tests::text_stays_readable_on_any_cover ... ok
@@ -52,23 +52,8 @@ test voice::tests::changes_places ... ok
 test voice::tests::evens_out ... ok
 test voice::tests::leaves_usual_songs_alone ... ok
 test voice::tests::never_crackles ... ok
-test notch::tests::its_picture_is_what_windows_wants ... FAILED
+test notch::tests::its_picture_is_what_windows_wants ... ok
 test glass::tests::text_stays_readable_on_any_glass ... ok
 
-failures:
+test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 3.01s
 
----- notch::tests::its_picture_is_what_windows_wants stdout ----
-
-thread 'notch::tests::its_picture_is_what_windows_wants' (10430) panicked at src/notch.rs:929:21:
-assertion `left == right` failed: 176.5 14.5 -175 176
-  left: true
- right: false
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-
-
-failures:
-    notch::tests::its_picture_is_what_windows_wants
-
-test result: FAILED. 50 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in 3.03s
-
-error: test failed, to rerun pass `--bin sidetune`
