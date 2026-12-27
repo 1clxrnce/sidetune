@@ -5,6 +5,6 @@ layer 3 alpha 1 (1006.0, 285.0, 18.0, 165.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
 mouse (300.0, 300.0) may post: true
 at rest: processor % and memory:
-0.0  55M-
-SideTune [11301]: 64-bit    Footprint: 55 MB (16384 bytes per page)
+0.0  48M-
+SideTune [12894]: 64-bit    Footprint: 48 MB (16384 bytes per page)
 look: still running
