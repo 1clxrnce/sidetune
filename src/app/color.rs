@@ -74,7 +74,7 @@ impl App {
 
     pub(super) fn theme_name(&self) -> &'static str {
         match self.theme {
-            None => "From the cover",
+            None => "",
             Some(c) => THEMES.iter().find(|t| t.1 == c).map_or("My color", |t| t.0),
         }
     }

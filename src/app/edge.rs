@@ -70,7 +70,8 @@ impl App {
     }
 
     fn flies(&self) -> bool {
-        self.on_song() && self.art().is_some()
+        // (Not a cover that fills the panel, nor behind the words.)
+        self.on_song() && self.art().is_some() && !self.large_art && !self.wants_words
     }
 
     /// Where the mouse calls the panel. That's not on a name, which may have come out under a

@@ -5,9 +5,10 @@ use super::*;
 
 use crate::glass::Strength;
 
-/// A line, one with only a heading, and one of the smaller ones that explain something.
+/// A line, one with only a heading, one with colours, and one of the smaller ones that explain something.
 const OPTION: i32 = 38;
 const ABOVE: i32 = 24;
+const DOTS: i32 = 35;
 const NOTE: i32 = 18;
 
 /// The pages.
@@ -29,6 +30,8 @@ impl Group {
 pub(super) enum Opt {
     /// What the lines below are about.
     Head(&'static str),
+    /// How large the cover is on the player.
+    Design,
     Glass,
     /// No colour of the panel's own. Then lines of colours, and the bar.
     Cover,
@@ -53,7 +56,6 @@ pub(super) enum Opt {
 }
 
 const GLASS: &str = "Glass";
-const COLOR: &str = "Color";
 const SLEEP_TIMER: &str = "Sleep timer";
 
 /// What the sleep timer can wait for, and how many minutes that is.
@@ -79,7 +81,7 @@ impl App {
         use Opt::*;
         let Page::Options(group) = self.page else { return &[] };
         match group {
-            Group::Look => &[Head(GLASS), Glass, Head(COLOR), Cover, Swatches(0), Swatches(1), Hue],
+            Group::Look => &[Design, Head(GLASS), Glass, Cover, Swatches(0), Swatches(1), Hue],
             Group::Sound => &[Head(SLEEP_TIMER), Nap, Even, Smooth],
             Group::Notch => &[Edge, Style, Size, GlassNotch, Pin],
             Group::App => &[Update, Autostart, Suggest, Light, Keys, File],
@@ -92,7 +94,11 @@ impl App {
     }
 
     fn option_line(&self, i: usize) -> Rc {
-        let tall = |o: &Opt| if matches!(o, Opt::Head(_)) { ABOVE } else { OPTION };
+        let tall = |o: &Opt| match o {
+            Opt::Head(_) => ABOVE,
+            Opt::Swatches(_) => DOTS,
+            _ => OPTION,
+        };
         let lines = self.options();
         self.rc(8, LIST + HEAD + 4 + lines[..i].iter().map(tall).sum::<i32>(), WIDTH - 16, lines.get(i).map_or(0, tall))
     }
@@ -109,7 +115,7 @@ impl App {
             Opt::Glass => Some((4, 66)),
             Opt::Nap => Some((NAPS.len(), 53)),
             Opt::Edge | Opt::Style | Opt::Size | Opt::Smooth => Some((3, 46)),
-            Opt::File => Some((2, 52)),
+            Opt::File | Opt::Design => Some((2, 52)),
             _ => None,
         }
     }
@@ -178,8 +184,16 @@ impl App {
                     self.tell(format!("Another app uses {}{taken}", side::KEYS_WITH), None);
                 }
             }
-            Opt::Head(_) | Opt::Glass | Opt::Swatches(_) | Opt::Hue | Opt::Nap | Opt::Smooth | Opt::Edge | Opt::Style | Opt::Size | Opt::File => {}
+            Opt::Head(_) | Opt::Design | Opt::Glass | Opt::Swatches(_) | Opt::Hue | Opt::Nap | Opt::Smooth | Opt::Edge | Opt::Style | Opt::Size | Opt::File => {}
         }
+        self.save();
+        self.redraw();
+    }
+
+    /// The cover fills the top of the player, or it's a smaller one.
+    pub(super) fn choose_design(&mut self, large: bool) {
+        self.large_art = large;
+        self.fetch_art();
         self.save();
         self.redraw();
     }
@@ -354,6 +368,7 @@ impl App {
     fn explained(&self) -> [String; 2] {
         let o = match self.hover {
             Hit::Choice(i) => self.options().get(i).copied(),
+            Hit::Design(_) => Some(Opt::Design),
             Hit::Glass(_) => Some(Opt::Glass),
             Hit::Nap(_) => Some(Opt::Nap),
             Hit::Smooth(_) => Some(Opt::Smooth),
@@ -366,6 +381,7 @@ impl App {
         };
         let keys = side::KEYS_WITH;
         match o {
+            Some(Opt::Design) => ["How large the picture is on the player.".into(), String::new()],
             Some(Opt::Glass) if self.theme.is_some() => ["Back to glass, without your color.".into(), String::new()],
             Some(Opt::Glass) => ["How much of what's behind it you see.".into(), String::new()],
             Some(Opt::Cover) => ["It takes the album cover's colors.".into(), String::new()],
@@ -392,7 +408,6 @@ impl App {
         let (dim, accent) = (self.look.dim, self.look.accent);
         match head {
             GLASS if self.light && self.wants_glass => ("Not in lightweight mode".into(), dim),
-            COLOR if self.theme.is_some() => (self.theme_name().into(), accent),
             SLEEP_TIMER if self.sleeps_after() => ("Stops after this song".into(), accent),
             SLEEP_TIMER if self.nap_end.is_some() => (format!("Stops in {}", self.nap_left()), accent),
             _ => (String::new(), dim),
@@ -434,7 +449,8 @@ impl App {
                     continue;
                 }
                 Opt::Glass | Opt::Swatches(_) | Opt::Hue | Opt::Nap => ("", ""),
-                Opt::Cover => ("\u{e8b9}", "No color"),
+                Opt::Design => ("\u{e8b9}", "Album cover"),
+                Opt::Cover => ("\u{e790}", "No color"),
                 Opt::Even => ("\u{e9e9}", "Even volume"),
                 Opt::Smooth => ("\u{e8d6}", "Crossfade"),
                 Opt::Edge => ("\u{e7c2}", "Place"),
@@ -458,7 +474,8 @@ impl App {
                     self.paint_choice(c, &["Off", "Clear", "Medium", "Frosted"].iter().enumerate().map(|(i, s)| (Hit::Glass(i), *s, i == now)).collect::<Vec<_>>());
                 }
                 Opt::Cover if self.theme.is_none() => c.text("\u{e73e}", Rc { x: r.x + r.w - self.px(34), w: self.px(24), ..r }, f.icon, self.look.accent, Align::Center),
-                Opt::Cover => {}
+                Opt::Cover => c.text(self.theme_name(), Rc { w: r.w - self.px(12), ..r }, f.small, self.look.accent, Align::Right),
+                Opt::Design => self.paint_choice(c, &[(false, "Small"), (true, "Big")].map(|(large, s)| (Hit::Design(large), s, self.large_art == large))),
                 Opt::Swatches(line) => self.paint_swatches(c, line),
                 Opt::Hue => self.paint_hues(c),
                 Opt::Nap => self.paint_choice(c, &NAPS_SHORT.iter().enumerate().map(|(i, s)| (Hit::Nap(i), *s, i == self.nap)).collect::<Vec<_>>()),

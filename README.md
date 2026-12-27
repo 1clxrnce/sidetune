@@ -28,6 +28,7 @@ notch. Point at it and it grows into the player, move away and it shrinks again.
 <table>
 <tr><td>🔎&nbsp;<b>Finds&nbsp;anything</b></td><td>Songs, artists, albums and playlists from YouTube Music, with suggestions while you type</td></tr>
 <tr><td>🎨&nbsp;<b>Wears&nbsp;your&nbsp;music</b></td><td>The player is made of glass, and takes the colours of the album cover, or a colour you pick</td></tr>
+<tr><td>🎤&nbsp;<b>Sings&nbsp;along</b></td><td>Lyrics that follow the song, if YouTube Music has them. Click a line to go there</td></tr>
 <tr><td>📌&nbsp;<b>Goes&nbsp;where&nbsp;you&nbsp;want</b></td><td>Drag it to the left, the top or the right, anywhere along the edge, on any screen</td></tr>
 <tr><td>❤️&nbsp;<b>Keeps&nbsp;your&nbsp;music</b></td><td>Liked songs, playlists and a queue, all on your computer. No account to make</td></tr>
 <tr><td>🎚️&nbsp;<b>Sounds&nbsp;even</b></td><td>Quiet songs are raised to match the others, and songs can fade into each other</td></tr>
@@ -122,6 +123,7 @@ on a Mac, and the icon beside the clock is the music note in the menu bar.
 | Click a result, or ↓ ↑ then Enter | Play it |
 | Right-click a song, or click its ⋯ | Play it next, add it to the queue or a playlist, like it, or go to its artists |
 | Click an artist's name under the song playing | Go to that artist |
+| Click the microphone on the player | Show the lyrics, or the cover again. Click a line to go there |
 | Click the arrows in the bottom corners of the song's page | Shuffle; repeat the list, or only this song |
 | Click a heart | Like the song, or stop liking it |
 | Click the books at the top | Open your library: liked songs, what you played last, and playlists |
@@ -142,8 +144,9 @@ on a Mac, and the icon beside the clock is the music note in the menu bar.
 The options are four small pages, side by side. ⋯ opens the one you used last. Point at a line to
 read what it does.
 
-- **Look**: clear, medium or frosted glass, or none. Under **Color**, pick pink, another of the ten
-  colours, or slide to any other one. **No color** takes it off again, and so does a click on a glass.
+- **Look**: a small album cover on the player, or a big one that fills its top. Then clear,
+  medium or frosted glass, or none. Pick pink, another of the ten colours, or slide to any other one.
+  **No color** takes it off again, and so does a click on a glass.
 - **Sound**: the sleep timer, which stops the music after 15 or 30 minutes, an hour, or this song,
   and fades it away over the last 20 seconds. Even volume raises quiet songs so that you don't have to.
   Crossfade starts the next song while this one fades out, over 3 or 6 seconds.
@@ -302,7 +305,7 @@ To publish a version, raise it in `Cargo.toml` and push a tag with the same numb
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
   what it looks like, `src/app/typed.rs` has the suggestions and links, `src/app/artist.rs` the
   search and the pages of artists, albums and shared playlists, `src/app/sound.rs` the change from
-  one song to the next, `src/app/speaker.rs` the speakers or headphones it plays on, `src/app/files.rs` the file with your playlists,
+  one song to the next, `src/app/lyrics.rs` the lyrics, `src/app/speaker.rs` the speakers or headphones it plays on, `src/app/files.rs` the file with your playlists,
   `src/app/options.rs` the options, the sleep timer and the shortcuts,
   `src/app/edge.rs` tells the notch what to show, and `src/app/tray.rs` is
   the icon beside the clock.

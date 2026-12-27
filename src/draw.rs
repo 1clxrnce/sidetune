@@ -343,6 +343,11 @@ pub struct Look {
 }
 
 impl Look {
+    /// For text that stands back, such as the words that aren't sung now.
+    pub fn quiet(&self) -> u32 {
+        mix(self.card, WHITE, 0.52)
+    }
+
     /// From the patches of a cover, and the accent that goes with them.
     pub fn new(from: Option<(Wash, u32)>, w: i32, h: i32) -> Look {
         Look::make(from, 82.0, 0.8, w, h)
@@ -504,6 +509,22 @@ impl Canvas {
             if let Some(&color) = pic.pixels.get((y * pic.size + x) as usize).filter(|_| x < pic.size) {
                 let solid = 0.5 - far(x, y);
                 *p = if solid >= 1.0 { color } else { mix(*p, color, solid.max(0.0)) };
+            }
+        });
+    }
+
+    /// Lays the background `back` over a part of what's drawn: as much as `much` says for each of
+    /// its lines.
+    pub fn veil(&mut self, r: Rc, back: &[u32], much: impl Fn(i32) -> f32) {
+        let (w, h) = (self.w, self.h);
+        if back.len() != (w * h) as usize {
+            return;
+        }
+        let lines: Vec<u32> = (0..r.h).map(|y| (much(y).clamp(0.0, 1.0) * 256.0) as u32).collect();
+        self.each(r, |p, x, y| {
+            let t = lines[y as usize];
+            if t > 0 {
+                *p = blend(*p, back[((r.y + y) * w + r.x + x) as usize], t);
             }
         });
     }

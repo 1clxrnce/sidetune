@@ -149,8 +149,11 @@ fn visitor() -> &'static Mutex<String> {
     V.get_or_init(Default::default)
 }
 
-fn music(endpoint: &str, mut body: Value) -> Result<Value> {
-    let mut client = json!({"clientName": "WEB_REMIX", "clientVersion": "1.20261201.01.00", "hl": "en"});
+fn music(endpoint: &str, body: Value) -> Result<Value> {
+    ask(json!({"clientName": "WEB_REMIX", "clientVersion": "1.20261201.01.00", "hl": "en"}), WEB_UA, endpoint, body)
+}
+
+fn ask(mut client: Value, agent_name: &str, endpoint: &str, mut body: Value) -> Result<Value> {
     let known = visitor().lock().unwrap().clone();
     if !known.is_empty() {
         client["visitorData"] = json!(known);
@@ -158,7 +161,7 @@ fn music(endpoint: &str, mut body: Value) -> Result<Value> {
     body["context"] = json!({"client": client});
     let v: Value = agent()
         .post(format!("https://music.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false"))
-        .header("User-Agent", WEB_UA)
+        .header("User-Agent", agent_name)
         .header("Origin", "https://music.youtube.com")
         .send_json(&body)?
         .body_mut()
@@ -214,6 +217,44 @@ pub fn playlist(id: &str) -> Result<Shelf> {
 pub fn song(id: &str) -> Result<Song> {
     let v = music("next", json!({"videoId": id, "isAudioOnly": true}))?;
     all(&v, "playlistPanelVideoRenderer").into_iter().find_map(radio_row).context("This song can't be found")
+}
+
+/// A song's words, line by line.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lyrics {
+    /// When each is sung, in seconds, if that's known.
+    pub lines: Vec<(f32, String)>,
+    pub timed: bool,
+}
+
+/// The words of a song, if YouTube Music has them.
+pub fn lyrics(id: &str) -> Result<Option<Lyrics>> {
+    let v = music("next", json!({"videoId": id, "isAudioOnly": true}))?;
+    let Some(page) = all(&v, "browseId").into_iter().filter_map(Value::as_str).find(|p| p.starts_with("MPLY")) else { return Ok(None) };
+    // Only the app for phones is told when each line is sung.
+    let phone = json!({"clientName": "ANDROID_MUSIC", "clientVersion": "7.21.50", "hl": "en"});
+    let timed = ask(phone, "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 14) gzip", "browse", json!({"browseId": page}));
+    if let Some(l) = timed.ok().as_ref().and_then(timed_lyrics) {
+        return Ok(Some(l));
+    }
+    Ok(plain_lyrics(&music("browse", json!({"browseId": page}))?))
+}
+
+fn timed_lyrics(v: &Value) -> Option<Lyrics> {
+    let line = |l: &Value| Some((l["cueRange"]["startTimeMilliseconds"].as_str()?.parse::<f32>().ok()? / 1000.0, sung(l["lyricLine"].as_str()?)));
+    let lines: Vec<_> = all(v, "timedLyricsData").first()?.as_array()?.iter().filter_map(line).collect();
+    (!lines.is_empty() && lines.is_sorted_by_key(|l| l.0)).then_some(Lyrics { lines, timed: true })
+}
+
+fn plain_lyrics(v: &Value) -> Option<Lyrics> {
+    let text = runs(&all(v, "musicDescriptionShelfRenderer").first()?["description"]);
+    let lines: Vec<_> = text.lines().map(|l| (0.0, l.trim().to_owned())).collect();
+    (!text.trim().is_empty()).then_some(Lyrics { lines, timed: false })
+}
+
+/// (Nothing is sung in some lines.)
+fn sung(line: &str) -> String {
+    if line.trim().is_empty() { "♪".into() } else { line.trim().to_owned() }
 }
 
 /// Suggestions for what has been typed so far.
@@ -775,6 +816,24 @@ mod tests {
         for text in ["", "taylor swift", "ben&ben", "ac/dc", "what is youtube", "24/7", "é/ü"] {
             assert_eq!(link(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn reads_lyrics() {
+        let line = |at: &str, text: &str| json!({"lyricLine": text, "cueRange": {"startTimeMilliseconds": at, "endTimeMilliseconds": "9"}});
+        let page = |lines: Vec<Value>| json!({"a": [{"timedLyricsModel": {"lyricsData": {"timedLyricsData": lines}}}]});
+        let l = timed_lyrics(&page(vec![line("1500", "la la"), line("4000", " ")])).unwrap();
+        assert_eq!((l.timed, l.lines), (true, vec![(1.5, "la la".to_owned()), (4.0, "♪".to_owned())]));
+        assert!(timed_lyrics(&page(vec![])).is_none() && timed_lyrics(&json!({})).is_none() && timed_lyrics(&page(vec![line("5", "b"), line("1", "a")])).is_none());
+        let l = plain_lyrics(&json!({"musicDescriptionShelfRenderer": {"description": {"runs": [{"text": "la\r\n\r\nla"}]}}})).unwrap();
+        assert_eq!((l.timed, l.lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>()), (false, vec!["la", "", "la"]));
+    }
+
+    #[test]
+    fn finds_lyrics() {
+        let l = lyrics("YOzAdMs5dEc").unwrap().unwrap();
+        assert!(l.timed && l.lines.len() > 30, "{} lines", l.lines.len());
+        assert_eq!(lyrics("JbaTXFHE0tE").unwrap(), None);
     }
 
     #[test]

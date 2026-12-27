@@ -18,6 +18,9 @@ impl App {
     /// `bare` the song's cover is missing.
     pub(super) fn paint_on(&self, c: &mut Canvas, bare: bool) {
         c.fill(&self.look.back);
+        if self.large_art && self.on_song() && !self.wants_words {
+            self.paint_large_cover(c);
+        }
         self.paint_top(c);
         match self.page {
             _ if self.lately() && self.history.is_empty() => self.paint_welcome(c),
@@ -45,7 +48,29 @@ impl App {
 
     /// Where the song's cover is.
     pub(super) fn art_place(&self) -> Rc {
-        self.rc((WIDTH - ART) / 2, 64, ART, ART)
+        if self.large_art { self.rc(0, 22, WIDTH, WIDTH) } else { self.rc((WIDTH - ART) / 2, 64, ART, ART) }
+    }
+
+    /// How much of the panel's background is over a cover that fills its top, at this height: most
+    /// behind the buttons above, and more and more of it behind the song's name.
+    pub(super) fn cover_veil(y: f32) -> f32 {
+        let soft = |from: f32, to: f32| {
+            let t = ((y - from) / (to - from)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        (1.0 - soft(20.0, 72.0)).max(soft(200.0, 284.0))
+    }
+
+    fn paint_large_cover(&self, c: &mut Canvas) {
+        let r = self.art_place();
+        match self.art().map(|a| &a.big).filter(|p| p.size == r.w) {
+            Some(p) => {
+                c.picture(r, 0.0, p);
+                let scale = 96.0 / self.dpi as f32;
+                c.veil(r, &self.look.back, |y| App::cover_veil((r.y + y) as f32 * scale));
+            }
+            None => c.text("\u{ec4f}", self.rc(0, 64, WIDTH, ART), self.fonts.icon_big, self.look.dim, Align::Center),
+        }
     }
 
     pub(super) fn progress(&self) -> f32 {
@@ -162,10 +187,12 @@ impl App {
     fn paint_song(&self, c: &mut Canvas, bare: bool) {
         let Some(song) = self.song() else { return };
         let (f, dim) = (&self.fonts, self.look.dim);
-        if !bare {
+        if self.wants_words {
+            self.paint_words(c);
+        } else if !bare && !self.large_art {
             let (art, radius) = (self.art_place(), self.px(14) as f32);
             c.shadow(Rc { y: art.y + self.px(6), ..art }, radius, self.px(26), 0.45);
-            self.paint_cover(c, art, radius, self.art().map(|a| &a.big));
+            self.paint_cover(c, art, radius, self.art().map(|a| &a.big).filter(|p| p.size == art.w));
         }
 
         c.text(&song.title, self.rc(20, 269, WIDTH - 40, 24), f.title, TEXT, Align::Center);
@@ -210,6 +237,7 @@ impl App {
 
         self.icon(c, Hit::Queue, "\u{e90b}", f.icon, if self.queue.next().iter().any(|e| e.why == Why::Added) { self.look.accent } else { dim });
         self.paint_heart(c, Hit::Like, self.place(Hit::Like), song);
+        self.icon(c, Hit::Words, "\u{e720}", f.icon, if self.wants_words { self.look.accent } else { dim });
         self.icon(c, Hit::AddTo, "\u{ecc8}", f.icon, dim);
         self.icon(c, Hit::Shuffle, SHUFFLE, f.icon, if self.queue.shuffle { self.look.accent } else { dim });
         let repeat = self.queue.repeat;

@@ -251,10 +251,22 @@ pub(super) fn paint_now(app: &App) {
         let song = app.theme.is_some() || app.song().is_some() && app.art.is_some();
         let much = if song { [0.42, 0.32, 0.22] } else { [0.62, 0.5, 0.36] }[app.strength as usize];
         // (The cover itself is no glass, not even where it's dark.)
-        let cover = app.on_song().then(|| (app.art_place(), draw::rounded(app.art_place(), app.px(14) as f32)));
-        let solid = |i: i32| cover.as_ref().is_some_and(|(r, out)| r.has(i % w, i / w) && out(i % w - r.x, i / w - r.y) < 0.0);
+        // (One that fills the top becomes glass where the background covers it.)
+        let row = w as usize;
+        let filled = if app.on_song() && app.large_art && !app.wants_words && app.art().is_some() { (app.art_place().y + app.art_place().h).min(h) } else { 0 };
+        for y in 0..filled {
+            let much = much * App::cover_veil(y as f32 * 96.0 / app.dpi as f32);
+            let first = y as usize * row;
+            draw::see_through(&mut c.pixels()[first..first + row], |i| Some(app.look.back[first + i]), much, mac::DARK);
+        }
+        let first = filled as usize * row;
+        let cover = (app.on_song() && !app.large_art && !app.wants_words).then(|| (app.art_place(), draw::rounded(app.art_place(), app.px(14) as f32)));
+        let solid = |i: usize| cover.as_ref().is_some_and(|(r, out)| {
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            r.has(x, y) && out(x - r.x, y - r.y) < 0.0
+        });
         let back = &app.look.back;
-        draw::see_through(c.pixels(), |i| (!solid(i as i32)).then(|| back[i]), much, mac::DARK);
+        draw::see_through(&mut c.pixels()[first..], |i| (!solid(first + i)).then(|| back[first + i]), much, mac::DARK);
     }
     mac::glaze(glass);
     c.show(glass);

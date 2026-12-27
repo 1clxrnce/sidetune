@@ -34,6 +34,7 @@ use crate::voice::Voice;
 use crate::yt::{self, Card, Song};
 
 mod artist;
+mod lyrics;
 mod color;
 mod edge;
 mod files;
@@ -115,6 +116,7 @@ const LEFT: usize = 15;
 const SLIM: usize = 16;
 const RENEW: usize = 17;
 const SPEAKER: usize = 18;
+const WORDS: usize = 19;
 
 /// Numbers for the keys that work in every app. The first opens the search.
 const SHORTCUT: i32 = 1;
@@ -168,6 +170,8 @@ enum Event {
     /// The next song, fetched early.
     Ahead(String, Arc<Buf>),
     Similar(u64, Vec<Song>),
+    /// The words of the song with this id, if there are any.
+    Words(String, Result<Option<yt::Lyrics>>),
     Art(Box<Cover>, Look),
     Ended(u64),
     AudioLost,
@@ -215,6 +219,9 @@ enum Hit {
     By(usize),
     /// The names that don't fit.
     Artists,
+    /// Shows the song's words, and one of its verses.
+    Words,
+    Verse(usize),
     Shuffle,
     Repeat,
     Prev,
@@ -246,6 +253,8 @@ enum Hit {
     Choice(usize),
     /// One of the option's pages.
     Tab(Group),
+    /// How large the cover is on the player.
+    Design(bool),
     /// One of the glasses, the first being none, and one of the sleep timer's choices.
     Glass(usize),
     Nap(usize),
@@ -728,6 +737,11 @@ struct App {
     fails: u32,
     auto: bool,
     art: Option<Box<Cover>>,
+    /// The cover fills the top of the player.
+    large_art: bool,
+    /// The song's words are shown instead of the cover.
+    wants_words: bool,
+    words: lyrics::Words,
     /// Where the artists' names are under the song's title: from where, and how wide.
     by_spots: RefCell<Vec<(Hit, i32, i32)>>,
 
@@ -862,6 +876,7 @@ impl App {
         self.lift = None;
         self.covers.retry();
         self.roll(scroll, true);
+        self.follow_words(true);
     }
 
     /// The songs on this page.
@@ -1034,12 +1049,18 @@ impl App {
 
     /// The part of the panel that lists scroll in.
     fn list_area(&self) -> Rc {
+        if self.on_words() {
+            return self.words_area();
+        }
         let top = LIST + if self.title().is_some() { HEAD } else { 0 };
         let bottom = HEIGHT - if self.mini() { MINI + 14 } else { 8 };
         self.rc(0, top, WIDTH, bottom - top)
     }
 
     fn scroll_end(&self) -> f32 {
+        if self.on_words() {
+            return self.words_end();
+        }
         let all: i32 = self.lines().into_iter().map(|l| self.height(l)).sum();
         (all - self.list_area().h).max(0) as f32
     }
@@ -1062,7 +1083,8 @@ impl App {
             // (Below the heart and the queue.)
             Hit::Shuffle if song => self.rc(28, 394, 28, 28),
             Hit::Mute if song => self.rc(64, 395, 28, 26),
-            Hit::Volume if song => self.rc(96, 398, WIDTH - 96 - 96, 20),
+            Hit::Volume if song => self.rc(96, 398, WIDTH - 96 - 132, 20),
+            Hit::Words if song => self.rc(WIDTH - 64 - 28 - 36, 394, 28, 28),
             Hit::AddTo if song => self.rc(WIDTH - 64 - 28, 394, 28, 28),
             Hit::Repeat if song => self.rc(WIDTH - 28 - 28, 394, 28, 28),
             Hit::By(_) | Hit::Artists if song && self.trouble.is_empty() => {
@@ -1089,6 +1111,7 @@ impl App {
             Hit::Item(i) => self.menu.as_ref().map_or(Rc::default(), |m| Rc { x: m.spot.x, y: m.spot.y + self.px(6) + i as i32 * self.px(ITEM), w: m.spot.w, h: self.px(ITEM) }),
             Hit::Choice(i) => self.whole_option(i),
             Hit::Tab(group) => self.option_tab(group),
+            Hit::Design(large) => self.one_of(Opt::Design, large as usize),
             Hit::Glass(i) => self.one_of(Opt::Glass, i),
             Hit::Nap(i) => self.one_of(Opt::Nap, i),
             Hit::File(save) => self.one_of(Opt::File, !save as usize),
@@ -1107,14 +1130,17 @@ impl App {
         if let Some(m) = &self.menu {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
-        let controls = [Toast, Clear, Field, Home, Library, More, Quit, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, Shuffle, Repeat, Mini];
+        let controls = [Toast, Clear, Field, Home, Library, More, Quit, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, Words, AddTo, Shuffle, Repeat, Mini];
         let names = self.by_spots.borrow();
         if let Some(h) = controls.into_iter().chain(names.iter().map(|s| s.0)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
+        if let Some(verse) = self.verse_at(x, y) {
+            return verse;
+        }
         if self.on_options() {
             let choices = Edge::ALL.map(Dock).into_iter().chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain([0, 1, 2].map(Smooth));
-            let more = Group::ALL.map(Tab).into_iter().chain((0..4).map(Glass)).chain((0..options::NAPS.len()).map(Nap)).chain([true, false].map(File));
+            let more = Group::ALL.map(Tab).into_iter().chain([false, true].map(Design)).chain((0..4).map(Glass)).chain((0..options::NAPS.len()).map(Nap)).chain([true, false].map(File));
             let colors = (0..color::THEMES.len()).map(Swatch).chain([Hue]);
             return choices.chain(more).chain(colors).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)).unwrap_or(Nothing);
         }
@@ -1250,6 +1276,7 @@ impl App {
                 unsafe { SetTimer(Some(self.hwnd), TOAST, t.ms, None) };
             }
             self.mention();
+            self.follow_words(true);
         }
         self.guard();
     }
@@ -1870,6 +1897,7 @@ impl App {
             self.name_windows();
             self.fetch_art();
             self.look_up_artists(self.song());
+            self.follow_words(true);
         }
     }
 
@@ -1917,6 +1945,7 @@ impl App {
         self.name_windows();
         self.fetch_art();
         self.look_up_artists(self.song());
+        self.follow_words(false);
         self.load(Duration::ZERO);
         self.refill();
         self.remember(false);
@@ -1927,16 +1956,16 @@ impl App {
     /// Gets the current song's cover, unless it's here already. The colours stay until then.
     fn fetch_art(&mut self) {
         let Some(url) = self.song().map(|s| s.thumb.clone()) else { return };
-        if self.art.as_ref().is_some_and(|a| a.url == url) {
+        if self.art.as_ref().is_some_and(|a| a.url == url && a.big.size == self.art_place().w) {
             return;
         }
-        let (hwnd, size, small, w, h) = (self.hwnd.0 as isize, self.px(ART), self.px(THUMB), self.px(WIDTH), self.px(HEIGHT));
+        let (hwnd, size, half, small, w, h) = (self.hwnd.0 as isize, self.art_place().w, self.px(ART) / 2, self.px(THUMB), self.px(WIDTH), self.px(HEIGHT));
         let [rest, card] = notch::cover_sizes(self.scale());
         spawn_com(move || {
             if let Some(big) = cover(&url, size) {
                 let (wash, accent) = (Wash::new(&big, w as f32 / h as f32), draw::accent(&big));
                 let look = Look::new(Some((wash, accent)), w, h);
-                let notch = [rest, card, size / 2].map(|s| big.small(s));
+                let notch = [rest, card, half].map(|s| big.small(s));
                 post(hwnd, Event::Art(Box::new(Cover { small: big.small(small), notch, wash, accent, big, url }), look));
             }
         });
@@ -2110,6 +2139,7 @@ impl App {
                 self.tell_name();
             }
         }
+        self.follow_words(false);
         self.near_end();
         // Fetch the next song early, so it starts without a gap and Next is quick. Lightweight
         // mode has only one song in memory for most of the time.
@@ -2199,6 +2229,7 @@ impl App {
                 self.history.save();
                 self.redraw();
             }
+            Event::Words(id, words) => self.words_came(id, words),
             Event::Artists(song) => self.artists_came(&song),
             Event::Shelf(no, page) => self.shelf_came(no, page),
             Event::Every(no, songs) => self.every_came(no, songs),
@@ -2233,7 +2264,7 @@ impl App {
                 }
             }
             // The second check: the panel's size may have changed since it was asked for.
-            Event::Art(art, look) if self.song().is_some_and(|s| s.thumb == art.url) && art.big.size == self.px(ART) => {
+            Event::Art(art, look) if self.song().is_some_and(|s| s.thumb == art.url) && art.big.size == self.art_place().w => {
                 self.art = Some(art);
                 if self.theme.is_some() {
                     self.redraw();
@@ -2337,6 +2368,8 @@ impl App {
                     self.ask_artist(s, None, by);
                 }
             }
+            Hit::Words => self.toggle_words(),
+            Hit::Verse(i) => self.go_to_verse(i),
             Hit::Shuffle => self.shuffle(),
             Hit::Repeat => self.repeat(),
             Hit::About => {
@@ -2395,6 +2428,7 @@ impl App {
             }
             Hit::Choice(i) => self.choose(i),
             Hit::Tab(group) => self.turn_options(group),
+            Hit::Design(large) => self.choose_design(large),
             Hit::Glass(i) => self.choose_glass(i.checked_sub(1).map(|i| Strength::ALL[i])),
             Hit::Nap(i) => self.set_nap(i),
             Hit::File(save) => self.ask_file(save),
@@ -2666,7 +2700,8 @@ impl App {
         if self.menu.take().is_some() {
             self.redraw();
         }
-        if !self.on_song() && !self.on_options() && self.list_area().has(x, y) {
+        if (!self.on_song() || self.on_words()) && !self.on_options() && self.list_area().has(x, y) {
+            self.words_scrolled();
             self.roll(self.scroll_to - turns * self.px(ROW) as f32 * 2.0, false);
         } else if !self.on_options() && self.song().is_some() {
             self.set_volume(self.volume + turns * 0.04);
@@ -2788,6 +2823,10 @@ impl App {
             SHADE => self.shade(),
             CROSS => self.cross(),
             SPEAKER => self.change_speakers(),
+            WORDS => {
+                self.follow_words(false);
+                self.redraw();
+            }
             LEFT => self.part(),
             SLIM => self.slim(),
             RENEW => self.ask_newer(false),
@@ -2807,6 +2846,7 @@ impl App {
         self.art = None;
         self.set_look(self.plain_look());
         self.fetch_art();
+        self.lay_words();
         self.covers.have.clear();
         self.menu = None;
         if let Some(at) = at.filter(|_| self.moving) {
@@ -2833,7 +2873,7 @@ impl App {
         let glass = if self.wants_glass { Strength::NAMES[self.strength as usize] } else { "off" };
         if let Some(p) = settings_path() {
             let color = self.theme.map_or("cover".into(), |c| format!("{c:06x}"));
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ncolor={color}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ncolor={color}\ncover={}\nlyrics={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, if self.large_art { "big" } else { "small" }, self.wants_words);
             _ = std::fs::write(p, s);
         }
     }
@@ -3044,6 +3084,9 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         first_artist: false,
         shelves: vec![],
         last_shelf: 0,
+        large_art: setting::<String>(saved, "cover").is_some_and(|c| c == "big"),
+        wants_words: setting(saved, "lyrics").unwrap_or(false),
+        words: lyrics::Words::default(),
         by_spots: RefCell::default(),
         searching: false,
         note: None,
