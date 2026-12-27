@@ -1,25 +1,25 @@
-mac/try.sh: line 74: ./hand: No such file or directory
-mac/try.sh: line 79: ./hand: No such file or directory
-mac/try.sh: line 79: ./hand: No such file or directory
-mac/try.sh: line 80: ./hand: No such file or directory
-mac/try.sh: line 79: ./hand: No such file or directory
-mac/try.sh: line 79: ./hand: No such file or directory
-mac/try.sh: line 80: ./hand: No such file or directory
-mac/try.sh: line 81: ./hand: No such file or directory
-mac/try.sh: line 79: ./hand: No such file or directory
-mac/try.sh: line 79: ./hand: No such file or directory
-mac/try.sh: line 80: ./hand: No such file or directory
-mac/try.sh: line 79: ./hand: No such file or directory
-mac/try.sh: line 79: ./hand: No such file or directory
-mac/try.sh: line 80: ./hand: No such file or directory
-mac/try.sh: line 84: ./hand: No such file or directory
-mac/try.sh: line 84: ./hand: No such file or directory
+mac/try.sh: line 118: ./hand: No such file or directory
+mac/try.sh: line 123: ./hand: No such file or directory
+mac/try.sh: line 123: ./hand: No such file or directory
+mac/try.sh: line 124: ./hand: No such file or directory
+mac/try.sh: line 123: ./hand: No such file or directory
+mac/try.sh: line 123: ./hand: No such file or directory
+mac/try.sh: line 124: ./hand: No such file or directory
+mac/try.sh: line 125: ./hand: No such file or directory
+mac/try.sh: line 123: ./hand: No such file or directory
+mac/try.sh: line 123: ./hand: No such file or directory
+mac/try.sh: line 124: ./hand: No such file or directory
+mac/try.sh: line 123: ./hand: No such file or directory
+mac/try.sh: line 123: ./hand: No such file or directory
+mac/try.sh: line 124: ./hand: No such file or directory
+mac/try.sh: line 128: ./hand: No such file or directory
+mac/try.sh: line 128: ./hand: No such file or directory
 full screen: only the icon, or nothing
-mac/try.sh: line 85: ./hand: No such file or directory
-mac/try.sh: line 85: ./hand: No such file or directory
-mac/try.sh: line 86: ./hand: No such file or directory
+mac/try.sh: line 129: ./hand: No such file or directory
+mac/try.sh: line 129: ./hand: No such file or directory
+mac/try.sh: line 130: ./hand: No such file or directory
 after the shortcut the same
-mac/try.sh: line 86: ./hand: No such file or directory
+mac/try.sh: line 130: ./hand: No such file or directory
 afterwards the notch is back
-mac/try.sh: line 87: ./hand: No such file or directory
+mac/try.sh: line 131: ./hand: No such file or directory
 full: still running

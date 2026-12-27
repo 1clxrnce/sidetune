@@ -1,10 +1,10 @@
-mac/try.sh: line 21: ./hand: No such file or directory
-mac/try.sh: line 21: ./hand: No such file or directory
-mac/try.sh: line 22: ./hand: No such file or directory
+mac/try.sh: line 23: ./hand: No such file or directory
 mac/try.sh: line 23: ./hand: No such file or directory
 mac/try.sh: line 24: ./hand: No such file or directory
-mac/try.sh: line 24: ./hand: No such file or directory
+mac/try.sh: line 25: ./hand: No such file or directory
+mac/try.sh: line 26: ./hand: No such file or directory
+mac/try.sh: line 26: ./hand: No such file or directory
 at rest: processor % and memory:
-0.1  48M-
-SideTune [6519]: 64-bit    Footprint: 48 MB (16384 bytes per page)
+0.4  51M+
+SideTune [10298]: 64-bit    Footprint: 51 MB (16384 bytes per page)
 look: still running

@@ -1,0 +1,16 @@
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+mac/try.sh: line 93: ./hand: No such file or directory
+slides: still running
+2 slides, 14 frames each
+drawing a frame: usually 3.4 ms, 95% under 18.5, longest 100.8
+from one to the next: usually 16.9 ms, 95% under 64.6, longest 152.0, over 25 ms: 15%
