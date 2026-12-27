@@ -1,8 +1,8 @@
 slides: still running
 13 slides, 43 frames each
-drawing a frame: usually 3.4 ms, 95% under 7.6, longest 26.3
-from one to the next: usually 16.3 ms, 95% under 20.9, longest 76.2, over 25 ms: 3%
+drawing a frame: usually 3.0 ms, 95% under 9.2, longest 46.5
+from one to the next: usually 16.3 ms, 95% under 21.3, longest 127.4, over 25 ms: 4%
 scroll, slides: still running
-scrolling: painted 418 times, usually 11.9 ms, 95% under 19.7, longest 27.8; 5600 ms in all
-of that, usually: room 0.0, drawing 4.2, glass 7.8 ms
-goes on after the fingers stopped: 0, 14, 0, 0, 0, 1 ms
+scrolling: painted 418 times, usually 15.8 ms, 95% under 23.4, longest 31.4; 6705 ms in all
+of that, usually: room 0.0, drawing 4.8, glass 10.3 ms
+goes on after the fingers stopped: 0, 0, 0, 9, 0, 0 ms
