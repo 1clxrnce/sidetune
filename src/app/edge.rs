@@ -2,7 +2,7 @@
 
 use super::*;
 
-use crate::notch::{self, CHANGE, GROW, Label, Pose, SHRINK, Scene, Shot, Shown};
+use crate::notch::{self, CHANGE, CALM, GROW, Label, Pose, SHRINK, Scene, Shot, Shown};
 
 /// How long the name of a new song stays.
 const TELLING: u32 = 4200;
@@ -27,8 +27,10 @@ impl App {
             Style::Little => return Shown::Little,
             Style::Off => return Shown::Gone,
         }
+        let plays = self.song().is_some() && !self.paused;
         match &self.notch.name {
-            Some(name) if self.telling && self.saying || (self.telling || self.singing.is_some()) && self.song().is_some() && !self.paused => Shown::Name(name.w),
+            Some(name) if self.telling && (self.saying || plays) => Shown::Name(name.w),
+            Some(words) if self.singing.is_some() && plays => Shown::Words(words.w, words.h),
             _ if self.song().is_none() => Shown::Idle,
             _ if self.paused => Shown::Still,
             _ => Shown::Playing,
@@ -43,7 +45,7 @@ impl App {
     /// The notch at rest. Near a corner of the screen, what's too long for it goes to the other
     /// side.
     fn pose_of(&mut self, shown: Shown, swell: bool) -> Pose {
-        let pose = self.below_camera(notch::pose(self.edge, self.scale(), shown, swell));
+        let pose = self.below_camera(notch::pose(self.edge, self.scale(), shown, self.parts, swell));
         if self.edge != Edge::Top {
             return pose;
         }
@@ -62,7 +64,7 @@ impl App {
         let work = self.work();
         let Some(camera) = side::crown(self.monitor, work).1 else { return pose };
         // (As if it were as wide as it ever gets, so that it doesn't go up and down.)
-        let (x, half) = (self.spots().middle.0, notch::words_room(self.edge, self.scale()) * 2 / 3);
+        let (x, half) = (self.spots().middle.0, notch::words_room(self.edge, self.scale()).0 * 2 / 3);
         if x + half > camera.x && x - half < camera.x + camera.w { pose.lowered(camera.h as f32) } else { pose }
     }
 
@@ -70,7 +72,7 @@ impl App {
     fn panel_pose(&mut self) -> Pose {
         let s = self.spots();
         let (x, y) = (self.xy.0 - s.middle.0, self.xy.1 - s.middle.1);
-        let mut pose = notch::pose(self.edge, self.scale(), self.shown(), false);
+        let mut pose = notch::pose(self.edge, self.scale(), self.shown(), self.parts, false);
         pose = self.below_camera(pose);
         pose.body = [x, y, x + s.size.0, y + s.size.1].map(|v| v as f32);
         (pose.round, pose.ear) = (if self.rounded { self.px(CORNER) as f32 } else { 0.0 }, 0.0);
@@ -91,7 +93,7 @@ impl App {
     /// Where the mouse calls the panel. That's not on a name, which may have come out under a
     /// mouse that was already there, nor on the words, nor on the shadow it has on its way to the panel.
     pub(super) fn notch_zone(&mut self) -> Rc {
-        let shown = if let Shown::Name(_) = self.shown() { Shown::Playing } else { self.shown() };
+        let shown = if let Shown::Name(_) | Shown::Words(..) = self.shown() { Shown::Playing } else { self.shown() };
         let pose = if self.lingers() { self.notch.at } else { self.pose_of(shown, true) };
         let [l, t, r, b] = pose.body.map(|v| v as i32);
         let (l, t, r, b) = match self.edge {
@@ -181,6 +183,7 @@ impl App {
     pub(super) fn frame(&mut self) {
         let to = self.pose();
         let spring = match &self.notch.panel {
+            None if matches!(self.shown(), Shown::Words(..)) => CALM,
             None => CHANGE,
             Some(_) if self.open => GROW,
             Some(_) => SHRINK,
@@ -225,10 +228,11 @@ impl App {
         self.notch.draw(middle, &Scene { edge: self.edge, scale, accent, shades, done, covers }, bars);
     }
 
-    /// The sound bars only move while someone can see them.
+    /// The sound bars only move while someone can see them, so not while there are words.
     fn keep_time(&mut self) {
         self.tell_windows();
-        let on = self.tab_on && self.awake && self.style == Style::Full && self.song().is_some() && !self.paused && !self.light;
+        let seen = self.style == Style::Full && self.parts[notch::BARS] && !matches!(self.shown(), Shown::Words(..));
+        let on = self.tab_on && self.awake && seen && self.song().is_some() && !self.paused && !self.light;
         self.levels.want(on);
         if self.light {
             self.notch.pose_bars();
@@ -261,7 +265,7 @@ impl App {
     /// Shows the name of the song that just began by itself, for a moment.
     pub(super) fn tell_name(&mut self) {
         self.fresh = false;
-        if self.tab_on && !self.open && !self.paused && self.style == Style::Full {
+        if self.tab_on && !self.open && !self.paused && self.style == Style::Full && self.parts[notch::NAME] {
             self.notch.name = self.song().and_then(|s| self.label(&s.title, &s.artist));
             (self.telling, self.saying, self.singing) = (true, false, None);
             unsafe { SetTimer(Some(self.hwnd), TELL, TELLING, None) };
@@ -337,14 +341,22 @@ impl App {
         Some(Label { w, h, pixels })
     }
 
-    /// What's sung now, with its lines in the middle of a picture that's this wide.
-    pub(super) fn sung_label(&self, lines: &[String], w: i32) -> Option<Label> {
-        let h = notch::name_room(self.edge, self.scale()).1;
+    /// What's sung now, no larger than it has to be.
+    pub(super) fn sung_label(&self, lines: &[String]) -> Option<Label> {
+        let ((room, line), font) = (notch::words_room(self.edge, self.scale()), self.words_fonts.small);
+        let w = {
+            let c = Canvas::on_screen(4, 4).ok()?;
+            lines.iter().map(|l| c.width(l, font) + 1).max()?.min(room)
+        };
+        let h = line * lines.len() as i32;
         let mut c = Canvas::on_screen(w, h).ok()?;
-        let line = if self.edge == Edge::Top { h } else { h / 2 };
-        let (top, align) = ((h - line * lines.len() as i32) / 2, if self.edge == Edge::Top { Align::Center } else { Align::Left });
+        let align = match self.edge {
+            Edge::Left => Align::Left,
+            Edge::Top => Align::Center,
+            Edge::Right => Align::Right,
+        };
         for (text, i) in lines.iter().zip(0..) {
-            c.text(text, Rc { x: 0, y: top + i * line, w, h: line }, self.notch_fonts.bold, TEXT, align);
+            c.text(text, Rc { x: 0, y: i * line, w, h: line }, font, draw::mix(FAINT, TEXT, 0.6), align);
         }
         Some(Label { w, h, pixels: c.pixels().to_vec() })
     }
@@ -397,7 +409,22 @@ impl App {
         }
     }
 
-    // ---- its size ----
+    // ---- its size, and what's on it ----
+
+    /// Puts one of its parts on it, or takes it off.
+    pub(super) fn turn_part(&mut self, i: usize) {
+        if let Some(on) = self.parts.get_mut(i) {
+            *on = !*on;
+            if i == notch::NAME && self.telling && !self.saying {
+                self.told();
+            }
+        } else {
+            self.set_sings(!self.sings);
+        }
+        self.nudge();
+        self.save();
+        self.redraw();
+    }
 
     /// How much of it there is.
     pub(super) fn set_style(&mut self, style: Style) {
@@ -416,7 +443,7 @@ impl App {
     /// Makes the notch larger or smaller.
     pub(super) fn resize(&mut self, size: f32) {
         self.size = size;
-        self.notch_fonts = Fonts::new(self.scale());
+        (self.notch_fonts, self.words_fonts) = (Fonts::new(self.scale()), Fonts::new(self.scale() * notch::WORDS));
         self.make_blank();
         let [rest, card] = notch::cover_sizes(self.scale());
         if let Some(a) = &mut self.art {

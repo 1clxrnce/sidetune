@@ -25,8 +25,10 @@ pub enum Shown {
     /// A song that isn't playing.
     Still,
     Playing,
-    /// The name of a song that just began, or the words that are sung, and how wide that is.
+    /// The name of a song that just began, or what a key has done, and how wide that is.
     Name(i32),
+    /// Only the words that are sung, as small as they can be: how wide and how high they are.
+    Words(i32, i32),
     /// Only a thin line, whatever plays.
     Little,
     /// Nothing: it's beyond the edge of the screen.
@@ -39,6 +41,11 @@ pub const BARS: usize = 1;
 pub const LINE: usize = 2;
 pub const NAME: usize = 3;
 pub const PANEL: usize = 4;
+
+/// Which of the first four the user wants to have on it.
+pub type Parts = [bool; 4];
+/// What the settings call them.
+pub const PARTS: [&str; 4] = ["cover", "bars", "time", "title"];
 
 /// The notch at one moment. Places are in pixels, from its middle on the edge of the screen.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -132,31 +139,65 @@ pub fn cover_sizes(scale: f32) -> [i32; 2] {
 
 /// How much room a name may take, and how high it is.
 pub fn name_room(edge: Edge, scale: f32) -> (i32, i32) {
-    let (w, h) = if edge == Edge::Top { (220.0, 20.0) } else { (170.0, 36.0) };
+    let (w, h) = if edge == Edge::Top { (220.0, 18.0) } else { (170.0, 36.0) };
     ((w * scale).round() as i32, (h * scale).round() as i32)
 }
 
-/// How wide a line of a song's words may be.
-pub fn words_room(edge: Edge, scale: f32) -> i32 {
-    (if edge == Edge::Top { 250.0 } else { 180.0 } * scale).round() as i32
+/// How large a song's words are, compared with everything else on it.
+pub const WORDS: f32 = 0.88;
+
+/// How wide a line of them may be, and how high it is.
+pub fn words_room(edge: Edge, scale: f32) -> (i32, i32) {
+    let w = if edge == Edge::Top { 220.0 } else { 140.0 };
+    ((w * scale).round() as i32, (16.0 * WORDS * scale).round() as i32)
 }
 
 /// Where everything is while the panel is away. With `swell` the mouse is on it.
-pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
+pub fn pose(edge: Edge, scale: f32, shown: Shown, parts: Parts, swell: bool) -> Pose {
+    let [has_cover, has_bars, has_line, _] = parts;
+    // Without anything on it, only a small piece of it stays, to find it by.
+    let bare = match shown {
+        Shown::Idle | Shown::Still => !has_line,
+        Shown::Playing => !(has_cover || has_bars || has_line),
+        _ => false,
+    };
+    let shown = if bare { Shown::Little } else { shown };
     let px = |v: f32| (v * scale).round();
     let (bars, pad, gap) = (bars_wide(scale), px(7.0), px(9.0));
     let [small, large] = cover_sizes(scale).map(|v| v as f32);
-    let (thin, thick) = (px(14.0), small + 2.0 * px(5.0));
+    // (At the top it's a little smaller, because there it lies over what other programs have there.)
+    let (thin, thick, still, full) = match edge {
+        Edge::Top => (px(12.0), small + 2.0 * px(3.0), px(52.0), px(62.0)),
+        _ => (px(14.0), small + 2.0 * px(5.0), px(60.0), px(76.0)),
+    };
     let card = matches!(shown, Shown::Name(_)) && edge != Edge::Top;
+    // What's before and after the line, or the name.
+    let (before, after) = match shown {
+        Shown::Name(_) if card => (if has_cover { px(10.0) + large + px(10.0) } else { px(14.0) }, if has_bars { px(14.0) + bars + px(12.0) } else { px(14.0) }),
+        Shown::Name(_) => (if has_cover { pad + small + gap } else { px(14.0) }, if has_bars { px(12.0) + bars + gap } else { px(14.0) }),
+        _ => (if has_cover { pad + small + gap } else { px(15.0) }, if has_bars { gap + bars.max(small) + gap } else { px(15.0) }),
+    };
     // Half its length along the edge, and how far it comes out.
     let (mut half, mut deep) = match shown {
         Shown::Idle => (px(44.0), thin),
-        Shown::Still => (px(60.0), thin),
+        Shown::Still => (still, thin),
         Shown::Little => (px(40.0), px(9.0)),
         Shown::Gone => (px(40.0), 0.0),
-        Shown::Playing => (px(76.0), thick),
-        Shown::Name(w) if card => (large / 2.0 + px(8.0), px(10.0) + large + px(10.0) + w as f32 + px(14.0) + bars + px(12.0)),
-        Shown::Name(w) => (((pad + small + gap + w as f32 + px(12.0) + bars + gap) / 2.0).ceil(), thick),
+        Shown::Playing => {
+            let slot = if edge == Edge::Top { bars } else { small };
+            let long = match (has_cover, has_bars) {
+                // (The line stays as long as it is with everything.)
+                _ if has_line => 2.0 * full - (pad + small + gap + gap + bars.max(small) + gap) + before + after,
+                (true, true) => pad + small + px(8.0) + slot + if edge == Edge::Top { gap } else { pad },
+                (true, false) => pad + small + pad,
+                _ => px(11.0) + slot + px(11.0),
+            };
+            ((long / 2.0).ceil(), if has_cover || has_bars { thick } else { thin })
+        }
+        Shown::Name(w) if card => (large / 2.0 + px(8.0), before + w as f32 + after),
+        Shown::Name(w) => (((before + w as f32 + after) / 2.0).ceil(), thick),
+        Shown::Words(w, h) if edge == Edge::Top => ((w as f32 / 2.0).ceil() + px(12.0), px(3.0) + h as f32 + px(4.0)),
+        Shown::Words(w, h) => ((h as f32 / 2.0).ceil() + px(5.0), px(10.0) + w as f32 + px(11.0)),
     };
     if swell && shown != Shown::Gone {
         half += px(4.0);
@@ -177,6 +218,8 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
     let square = |size: f32, [x, y]: [f32; 2], round: f32| [(x - size / 2.0).round(), (y - size / 2.0).round(), size, round];
     let height = name_room(edge, scale).1 as f32;
     let mid = deep / 2.0;
+    // Where the bars are if there are none, so that they don't cover the name.
+    let beyond = |end: f32| end + px(12.0) + bars / 2.0;
     let (cover, bars_at, line, name) = match shown {
         Shown::Idle | Shown::Still | Shown::Little | Shown::Gone => {
             let end = match shown {
@@ -187,19 +230,35 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
             let cover = square(px(6.0), at(px(12.0) - half, mid), px(2.0));
             (cover, at(half - px(12.0), mid), [at(-end, mid), at(end, mid)], [cover[0], ((deep - height) / 2.0).round()])
         }
-        Shown::Name(_) if card => {
+        Shown::Name(w) if card => {
             // The same from left to right at both sides of the screen.
             let left = if edge == Edge::Left { px(11.0) } else { px(9.0) - deep };
             let cover = [left, -(large / 2.0).round(), large, px(8.0)];
-            let name = [left + large + px(10.0), -(height / 2.0).round()];
+            let from = if has_cover { left + large + px(10.0) } else { left + px(4.0) };
             let end = if edge == Edge::Left { deep - px(12.0) } else { -px(12.0) };
-            (cover, [end - bars / 2.0, 0.0], [at(-half / 2.0, mid), at(half / 2.0, mid)], name)
+            let bars_at = if has_bars { end - bars / 2.0 } else { beyond(from + w as f32) };
+            (cover, [bars_at, 0.0], [at(-half / 2.0, mid), at(half / 2.0, mid)], [from, -(height / 2.0).round()])
+        }
+        Shown::Words(w, h) => {
+            let (w, h) = (w as f32, h as f32);
+            // They begin or end near the edge, which doesn't move when a line is longer.
+            let name = match edge {
+                Edge::Top => [-(w / 2.0).floor(), ((deep - h) / 2.0).round()],
+                Edge::Left => [px(10.0), -(h / 2.0).round()],
+                Edge::Right => [-px(10.0) - w, -(h / 2.0).round()],
+            };
+            (square(small, at(pad - half + small / 2.0, mid), px(5.0)), [beyond(name[0] + w), name[1] + h / 2.0], [at(-half / 2.0, mid), at(half / 2.0, mid)], name)
         }
         _ => {
             let cover = square(small, at(pad - half + small / 2.0, mid), px(5.0));
-            let bars_at = if edge == Edge::Top { at(half - gap - bars / 2.0, mid) } else { at(half - pad - small / 2.0, mid) };
-            let line = [at(pad + small + gap - half, mid), at(half - gap - bars.max(small) - gap, mid)];
-            let name = if edge == Edge::Top { [cover[0] + small + gap, ((deep - height) / 2.0).round()] } else { [cover[0], cover[1]] };
+            let bars_at = match (edge, shown) {
+                (Edge::Top, Shown::Name(w)) if !has_bars => [beyond(before - half + w as f32), mid],
+                _ if !has_cover && !has_line && shown == Shown::Playing => at(0.0, mid),
+                (Edge::Top, _) => at(half - gap - bars / 2.0, mid),
+                _ => at(half - pad - small / 2.0, mid),
+            };
+            let line = [at(before - half, mid), at(half - after, mid)];
+            let name = if edge == Edge::Top { [before - half, ((deep - height) / 2.0).round()] } else { [cover[0], cover[1]] };
             (cover, bars_at, line, name)
         }
     };
@@ -208,14 +267,19 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
         Shown::Little => (px(5.0), px(4.0)),
         Shown::Gone => (0.0, 0.0),
         _ if card => (px(15.0), px(8.0)),
+        Shown::Words(..) => (px(10.0), px(6.0)),
+        _ if deep < thick => (px(8.0), px(6.0)),
         _ => (px(13.0), px(7.0)),
     };
     let see = match shown {
-        Shown::Idle | Shown::Still | Shown::Little => [0.0, 0.0, 100.0, 0.0, 0.0],
-        Shown::Gone => [0.0; 5],
-        Shown::Playing => [100.0, 100.0, 100.0, 0.0, 0.0],
-        Shown::Name(_) => [100.0, 100.0, 0.0, 100.0, 0.0],
+        Shown::Gone => [false; 5],
+        _ if bare => [false; 5],
+        Shown::Idle | Shown::Still | Shown::Little => [false, false, true, false, false],
+        Shown::Playing => [has_cover, has_bars, has_line, false, false],
+        Shown::Name(_) => [has_cover, has_bars, false, true, false],
+        Shown::Words(..) => [false, false, false, true, false],
     };
+    let see = see.map(|v| if v { 100.0 } else { 0.0 });
     let rest = match shown {
         Shown::Idle => 36.0,
         Shown::Little => 27.0,
@@ -233,6 +297,8 @@ pub struct Spring(pub f32, pub f32);
 pub const GROW: Spring = Spring(21.0, 0.86);
 pub const SHRINK: Spring = Spring(24.0, 0.999);
 pub const CHANGE: Spring = Spring(17.0, 0.76);
+/// From one line of the words to the next, which shouldn't catch the eye.
+pub const CALM: Spring = Spring(13.0, 0.999);
 
 impl Spring {
     /// What the distance and the speed become after `dt` seconds: how much of each of them goes
@@ -321,6 +387,15 @@ impl Notch {
     /// Is there, without moving.
     pub fn jump(&mut self, to: Pose) {
         (self.at, self.speed, self.time) = (to, [0.0; Pose::NUMBERS], None);
+    }
+
+    /// The name is another one. It doesn't go there from the last one's place.
+    pub fn rename(&mut self, name: Label, to: Pose) {
+        (self.name, self.at.name, self.at.bars) = (Some(name), to.name, to.bars);
+        // (These are the two in the list of numbers.)
+        for i in [10, 11, 16, 17] {
+            self.speed[i] = 0.0;
+        }
     }
 
     /// The next frame on the way to a pose. True when it's there.
@@ -786,9 +861,18 @@ mod tests {
         [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0].into_iter().flat_map(|dpi| SIZES.map(|size| dpi * size)).collect()
     }
 
-    /// Everything it can show, with a short name and the longest.
-    fn all(edge: Edge, scale: f32) -> [Shown; 6] {
-        [Shown::Idle, Shown::Still, Shown::Playing, Shown::Name((30.0 * scale) as i32), Shown::Name(name_room(edge, scale).0), Shown::Name(words_room(edge, scale))]
+    /// Everything on it.
+    const ALL: Parts = [true; 4];
+
+    /// Everything it can show, with a short name and the longest, and the same for the words.
+    fn all(edge: Edge, scale: f32) -> [Shown; 7] {
+        let (w, h) = words_room(edge, scale);
+        [Shown::Idle, Shown::Still, Shown::Playing, Shown::Name((30.0 * scale) as i32), Shown::Name(name_room(edge, scale).0), Shown::Words((21.0 * scale) as i32, h), Shown::Words(w, if edge == Edge::Top { h } else { 2 * h })]
+    }
+
+    /// Everything that can be on it or not.
+    fn choices() -> impl Iterator<Item = Parts> {
+        (0..16).map(|n| std::array::from_fn(|i| n >> i & 1 == 1))
     }
 
     /// The open panel: 300 by 430 pixels, 10 from the edge.
@@ -800,7 +884,7 @@ mod tests {
             Edge::Right => (-gap - w, -h / 2),
         };
         let (at, art) = (|v: i32| v as f32, (192.0 * scale).round());
-        let mut pose = pose(edge, scale, Shown::Playing, false);
+        let mut pose = pose(edge, scale, Shown::Playing, ALL, false);
         pose.body = [at(x), at(y), at(x + w), at(y + h)];
         (pose.round, pose.ear) = ((8.0 * scale).round(), 0.0);
         pose.cover = [at(x) + (54.0 * scale).round(), at(y) + (64.0 * scale).round(), art, (14.0 * scale).round()];
@@ -812,11 +896,23 @@ mod tests {
     #[test]
     fn everything_has_its_place() {
         for (edge, scale) in EDGES.into_iter().flat_map(|e| scales().into_iter().map(move |s| (e, s))) {
-            for (shown, swell) in all(edge, scale).into_iter().flat_map(|s| [(s, false), (s, true)]) {
-                let p = pose(edge, scale, shown, swell);
+            for (parts, shown, swell) in choices().flat_map(|c| all(edge, scale).into_iter().flat_map(move |s| [(c, s, false), (c, s, true)])) {
+                let p = pose(edge, scale, shown, parts, swell);
                 let ([cx, cy, size, _], [bx, by], [x0, y0, x1, y1], [nx, ny]) = (p.cover, p.bars, p.line, p.name);
                 let (wide, high, thick) = (bars_wide(scale) / 2.0, (15.0 * scale).round() / 2.0, (3.0 * scale).round() / 2.0);
-                let name = if let Shown::Name(w) = shown { (w as f32, name_room(edge, scale).1 as f32) } else { (0.0, 0.0) };
+                let name = match shown {
+                    Shown::Name(w) => (w as f32, name_room(edge, scale).1 as f32),
+                    Shown::Words(w, h) => (w as f32, h as f32),
+                    _ => (0.0, 0.0),
+                };
+                let what = format!("{shown:?} at {edge:?}, {scale}, with {parts:?}, swollen: {swell}");
+                // What isn't wanted isn't there, and with less on it, it's never larger.
+                assert!((COVER..NAME).all(|i| parts[i] || p.see[i] == 0.0), "{what}");
+                assert!((0..5).all(|i| p.see[i] == 0.0 || i == NAME || pose(edge, scale, shown, ALL, swell).see[i] > 0.0), "{what}");
+                let large = |p: &Pose| [p.body[2] - p.body[0], p.body[3] - p.body[1]];
+                let (now, full) = (large(&p), large(&pose(edge, scale, shown, ALL, swell)));
+                assert!(now[0] <= full[0] + 1.0 && now[1] <= full[1] + 1.0, "{now:?} {full:?}: {what}");
+                let empty = parts[..3] == [false; 3] || !parts[LINE] && matches!(shown, Shown::Idle | Shown::Still);
                 let parts = [
                     (COVER, [cx, cy, cx + size, cy + size]),
                     (BARS, [bx - wide, by - high, bx + wide, by + high]),
@@ -824,8 +920,7 @@ mod tests {
                     (NAME, [nx, ny, nx + name.0, ny + name.1]),
                 ];
                 let parts: Vec<_> = parts.into_iter().filter(|(part, _)| p.see[*part] > 0.0).collect();
-                let what = format!("{shown:?} at {edge:?}, {scale}, swollen: {swell}");
-                assert!(!parts.is_empty(), "{what}");
+                assert!(!parts.is_empty() || empty, "{what}");
                 // Inside, with some room around it, and not past the edge of the screen.
                 let [mut l, mut t, mut r, b] = p.body;
                 match edge {
@@ -840,7 +935,7 @@ mod tests {
                         assert!(a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1], "parts {i} and {k} touch: {what}");
                     }
                 }
-                if let Shown::Name(_) = shown {
+                if let Shown::Name(_) | Shown::Words(..) = shown {
                     let end = bx - wide - 3.0 * scale;
                     assert!(end - (nx + name.0) >= 8.0 * scale - 1.0, "the end of the name is dim: {what}");
                 }
@@ -851,9 +946,25 @@ mod tests {
     }
 
     #[test]
+    fn another_name_begins_in_its_own_place() {
+        let words = |w| pose(Edge::Right, 1.25, Shown::Words(w, 40), ALL, false);
+        let mut n = Notch::new(HWND::default());
+        n.jump(words(60));
+        n.wake();
+        // Halfway to a longer line, the next one is where it will be, and stays there.
+        (0..3).for_each(|_| _ = n.go(words(150), CALM));
+        n.rename(Label { w: 90, h: 40, pixels: vec![] }, words(90));
+        for _ in 0..300 {
+            assert_eq!((n.at.name, n.at.bars), (words(90).name, words(90).bars));
+            n.go(words(90), CALM);
+        }
+        assert_eq!(n.at, words(90));
+    }
+
+    #[test]
     fn stays_whole_below_a_camera() {
         for (shown, scale) in all(Edge::Top, 1.25).map(|s| (s, 1.25)) {
-            let (p, low) = (pose(Edge::Top, scale, shown, false), pose(Edge::Top, scale, shown, false).lowered(40.0));
+            let (p, low) = (pose(Edge::Top, scale, shown, ALL, false), pose(Edge::Top, scale, shown, ALL, false).lowered(40.0));
             // It still begins at the edge, and everything in it is as far from its end as before.
             assert_eq!((low.body[1], low.body[3]), (p.body[1], p.body[3] + 40.0));
             assert!([low.cover[1] - p.cover[1], low.bars[1] - p.bars[1], low.line[1] - p.line[1], low.line[3] - p.line[3], low.name[1] - p.name[1]] == [40.0; 5]);
@@ -878,7 +989,7 @@ mod tests {
     #[test]
     fn gets_from_every_state_to_every_other() {
         for edge in EDGES {
-            let states: Vec<Pose> = all(edge, 1.25).map(|s| pose(edge, 1.25, s, false)).into_iter().chain([open(edge, 1.25).0]).collect();
+            let states: Vec<Pose> = all(edge, 1.25).map(|s| pose(edge, 1.25, s, ALL, false)).into_iter().chain([open(edge, 1.25).0]).collect();
             for (from, to) in states.iter().flat_map(|a| states.iter().map(move |b| (a, b))) {
                 let mut n = Notch::new(HWND::default());
                 n.jump(*from);
@@ -927,7 +1038,7 @@ mod tests {
             };
             n.tall = [1.0; BANDS];
             n.name = Some(Label { w: 60, h: name_room(edge, scale).1, pixels: vec![WHITE; 60 * name_room(edge, scale).1 as usize] });
-            n.jump(pose(edge, scale, Shown::Name(60), false));
+            n.jump(pose(edge, scale, Shown::Name(60), ALL, false));
             let (to, shot) = open(edge, scale);
             let (at, wide, seen) = (shot.at, shot.w, shot.pixels.clone());
             n.panel = Some(shot);

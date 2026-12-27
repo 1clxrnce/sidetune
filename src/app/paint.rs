@@ -651,6 +651,21 @@ impl App {
         c.round(Rc { w: (line.w as f32 * self.progress()) as i32, ..line }, 1.0, self.look.accent, 1.0);
     }
 
+    /// Buttons that can be on or off, side by side. There can be several of them, so each stands
+    /// alone, and they're less bright than the one that's chosen elsewhere.
+    pub(super) fn paint_several(&self, c: &mut Canvas, buttons: &[(Hit, &str, bool)]) {
+        let [Some(first), Some(last)] = [buttons.first(), buttons.last()].map(|b| b.map(|b| self.place(b.0))) else { return };
+        let (n, gap) = (buttons.len() as i32, self.px(5));
+        let wide = last.x + last.w - first.x + gap;
+        for (&(hit, label, on), i) in buttons.iter().zip(0..) {
+            let from = first.x + wide * i / n;
+            let r = Rc { x: from, w: first.x + wide * (i + 1) / n - gap - from, ..first };
+            let (color, a) = if on { (self.look.accent, 0.26) } else { (WHITE, 0.04) };
+            c.round(r, self.px(9) as f32, color, if self.hover == hit { a + 0.08 } else { a });
+            c.text(label, r, self.fonts.small, if on { draw::mix(self.look.accent, WHITE, 0.35) } else { self.look.quiet() }, Align::Center);
+        }
+    }
+
     /// Buttons side by side to choose from: what each says, and if it's the one.
     pub(super) fn paint_choice(&self, c: &mut Canvas, buttons: &[(Hit, &str, bool)]) {
         let [Some(first), Some(last)] = [buttons.first(), buttons.last()].map(|b| b.map(|b| self.place(b.0))) else { return };

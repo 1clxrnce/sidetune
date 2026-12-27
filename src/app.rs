@@ -264,6 +264,8 @@ enum Hit {
     /// How much there is of the notch, and how large it is.
     Style(Style),
     Size(usize),
+    /// Something that can be on the notch or not.
+    Part(usize),
     /// How long songs overlap.
     Smooth(usize),
     /// One of the colours, and the bar with all others.
@@ -586,6 +588,8 @@ struct App {
     size: f32,
     style: Style,
     notch_fonts: Fonts,
+    /// For the words that are sung.
+    words_fonts: Fonts,
     tray: Tray,
     media: Option<Media>,
     /// The keys that work in every app are on. (Another app may have some of them.)
@@ -650,6 +654,8 @@ struct App {
     /// The notch is glass too: its colours now, the ones it's on the way to, and whether
     /// somebody is looking for new ones.
     glass_notch: bool,
+    /// What the user wants to have on the notch.
+    parts: notch::Parts,
     shades: Shades,
     shades_to: Shades,
     looking: bool,
@@ -1121,6 +1127,7 @@ impl App {
             Hit::Dock(edge) => self.one_of(Opt::Edge, edge as usize),
             Hit::Style(style) => self.one_of(Opt::Style, style as usize),
             Hit::Size(i) => self.one_of(Opt::Size, i),
+            Hit::Part(i) => self.one_of(Opt::Parts, i),
             Hit::Smooth(i) => self.one_of(Opt::Smooth, i),
             Hit::Swatch(i) => self.swatch(i),
             Hit::Hue => self.hue_bar(),
@@ -1143,7 +1150,7 @@ impl App {
         }
         if self.on_options() {
             let choices = Edge::ALL.map(Dock).into_iter().chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain([0, 1, 2].map(Smooth));
-            let more = Group::ALL.map(Tab).into_iter().chain([false, true].map(Design)).chain((0..4).map(Glass)).chain((0..options::NAPS.len()).map(Nap)).chain([true, false].map(File));
+            let more = Group::ALL.map(Tab).into_iter().chain([false, true].map(Design)).chain((0..4).map(Glass)).chain((0..options::NAPS.len()).map(Nap)).chain((0..options::PARTS.len()).map(Part)).chain([true, false].map(File));
             let colors = (0..color::THEMES.len()).map(Swatch).chain([Hue]);
             return choices.chain(more).chain(colors).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)).unwrap_or(Nothing);
         }
@@ -2443,6 +2450,7 @@ impl App {
             Hit::Dock(edge) => self.dock(edge),
             Hit::Style(style) => self.set_style(style),
             Hit::Size(i) => self.resize(notch::SIZES[i]),
+            Hit::Part(i) => self.turn_part(i),
             Hit::Smooth(i) => {
                 self.smooth = sound::SMOOTH[i];
                 self.save();
@@ -2850,7 +2858,7 @@ impl App {
         let old = std::mem::replace(&mut self.dpi, dpi);
         self.fonts = Fonts::new(self.dpi as f32 / 96.0);
         self.cat = OnceCell::new();
-        self.notch_fonts = Fonts::new(self.scale());
+        (self.notch_fonts, self.words_fonts) = (Fonts::new(self.scale()), Fonts::new(self.scale() * notch::WORDS));
         self.art = None;
         self.set_look(self.plain_look());
         self.fetch_art();
@@ -2880,8 +2888,9 @@ impl App {
         let style = Style::NAMES[self.style as usize];
         let glass = if self.wants_glass { Strength::NAMES[self.strength as usize] } else { "off" };
         if let Some(p) = settings_path() {
+            let parts = notch::PARTS.iter().zip(self.parts).filter_map(|(name, on)| on.then_some(*name)).collect::<Vec<_>>().join(",");
             let color = self.theme.map_or("cover".into(), |c| format!("{c:06x}"));
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ncolor={color}\ncover={}\nlyrics={}\nnotchlyrics={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, if self.large_art { "big" } else { "small" }, self.wants_words, self.sings);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ncolor={color}\ncover={}\nlyrics={}\nnotchlyrics={}\nnotchparts={parts}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, if self.large_art { "big" } else { "small" }, self.wants_words, self.sings);
             _ = std::fs::write(p, s);
         }
     }
@@ -2920,6 +2929,12 @@ fn saved_glass(text: &str) -> (bool, Strength) {
 
 fn setting<T: std::str::FromStr>(text: &str, name: &str) -> Option<T> {
     text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('=')?.trim().parse().ok())
+}
+
+/// What's on the notch in saved settings: everything in older ones.
+fn saved_parts(text: &str) -> notch::Parts {
+    let parts = setting::<String>(text, "notchparts");
+    notch::PARTS.map(|name| parts.as_ref().is_none_or(|p| p.split(',').any(|p| p == name)))
 }
 
 /// The edge in saved settings. Older ones only say whether it's the right side.
@@ -3022,6 +3037,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         size,
         style: saved_style(saved),
         notch_fonts: Fonts::new(dpi as f32 / 96.0 * size),
+        words_fonts: Fonts::new(dpi as f32 / 96.0 * size * notch::WORDS),
         tray: Tray::new(),
         media: None,
         wants_keys: setting(saved, "shortcut").unwrap_or(true),
@@ -3057,6 +3073,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         telling: false,
         saying: false,
         glass_notch: setting(saved, "glassnotch").unwrap_or(false),
+        parts: saved_parts(saved),
         shades: glass::DARK,
         shades_to: glass::DARK,
         looking: false,
@@ -3195,6 +3212,7 @@ mod tests {
         assert_eq!(saved_edge("right=true\n"), Edge::Right);
         assert_eq!(saved_edge("x=5\ny=3\nedge=top\ntop=241\nleft=600\n"), Edge::Top);
         assert_eq!([saved_style("notch=1.25\n"), saved_style("style=little\n"), saved_style("style=off\n"), saved_style("style=?\n")], [Style::Full, Style::Little, Style::Off, Style::Full]);
+        assert_eq!([saved_parts("notch=1.25\n"), saved_parts("notchparts=cover,time\n"), saved_parts("notchparts=\n")], [[true; 4], [true, false, true, false], [false; 4]]);
         assert_eq!(setting::<i32>("x=5\ny=3\nedge=top\ntop=241\nleft=600\n", "left"), Some(600));
     }
 

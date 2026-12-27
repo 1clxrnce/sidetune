@@ -4,6 +4,8 @@
 
 use super::*;
 
+use crate::notch::Label;
+
 /// How long they stay where the user scrolled to.
 const BROWSED: Duration = Duration::from_secs(4);
 /// A line, and what's between two verses.
@@ -30,9 +32,8 @@ pub(super) struct Words {
     timed: bool,
     /// The user has scrolled.
     browsed: Option<Instant>,
-    /// The same for the notch, how wide it gets with them, and the edge and size that's for.
+    /// The same for the notch, and the edge and size that's for.
     cues: Vec<Cue>,
-    wide: i32,
     cues_for: Option<(Edge, f32)>,
 }
 
@@ -239,29 +240,32 @@ impl App {
         if now == self.singing {
             return;
         }
-        if let Some(label) = now.and_then(|i| self.sung_label(&self.words.cues[i].lines, self.words.wide)) {
-            self.notch.name = Some(label);
+        let label = now.and_then(|i| self.sung_label(&self.words.cues[i].lines));
+        self.singing = now;
+        if let Some(label) = label {
+            // (Its place depends on how wide it is.)
+            self.notch.name = Some(Label { pixels: vec![], ..label });
+            let to = self.pose();
+            self.notch.rename(label, to);
             // The new line appears softly, unless there should be little to draw.
             if !self.light {
-                self.notch.at.see[crate::notch::NAME] = 40.0;
+                self.notch.at.see[crate::notch::NAME] = 35.0;
             }
         }
-        self.singing = now;
         self.nudge();
     }
 
-    /// Breaks the verses for the notch, which stays as wide as the longest line needs.
+    /// Breaks the verses for the notch.
     fn lay_cues(&mut self) {
         let what = (self.edge, self.scale());
         if !self.words.timed || self.words.cues_for == Some(what) {
             return;
         }
         let Ok(c) = Canvas::on_screen(4, 4) else { return };
-        let (room, font) = (crate::notch::words_room(what.0, what.1), self.notch_fonts.bold);
+        let (room, font) = (crate::notch::words_room(what.0, what.1).0, self.words_fonts.small);
         let wide = |t: &str| c.width(t, font) + 1;
         let verses = self.words.verses.iter().map(|v| (v.at, v.text.as_str()));
         let cues = cues(verses, if self.edge == Edge::Top { 1 } else { 2 }, |t| evenly(t, room, wide));
-        self.words.wide = cues.iter().flat_map(|c| &c.lines).map(|l| wide(l)).max().unwrap_or(0).min(room);
         (self.words.cues, self.words.cues_for) = (cues, Some(what));
         self.singing = None;
     }
