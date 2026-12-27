@@ -7,7 +7,7 @@ layer 25 alpha 1 (777.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (714.0, 151.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (864.0, 321.0) may post: true
-after: 0.11.9, opened again: 17872 -> 17872
+after: 0.12.0, opened again: 15662 -> 16163
 signature fine
 SideTune.app
-mac/try.sh: line 102: 17861 Terminated: 15          python3 -m http.server 8765 --bind 127.0.0.1 --directory sums > /dev/null 2>&1
+mac/try.sh: line 109: 15425 Terminated: 15          python3 -m http.server 8765 --bind 127.0.0.1 --directory sums > /dev/null 2>&1

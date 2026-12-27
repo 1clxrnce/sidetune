@@ -1,6 +1,7 @@
 full screen: only the icon, or nothing
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 59.0, 1024.0, 684.0) x1.0
 mouse (200.0, 300.0) may post: true
+2147483630 Window Server (1011.0, -1.0, 10.0, 18.0)
 0 hand (0.0, -44.0, 1024.0, 44.0)
 0 hand (0.0, 0.0, 1024.0, 768.0)
 after the shortcut the same
