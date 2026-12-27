@@ -67,17 +67,15 @@ jobs:
         run: |
           here=$(rustc -vV | sed -n 's/^host: //p')
           mv SideTune.app Real.app
-          python3 -c "import wave,math,struct; w=wave.open('tone.wav','wb'); w.setparams((2,2,44100,0,'NONE','')); w.writeframes(b''.join(struct.pack('<hh',*[int(6000*math.sin(i/16))]*2) for i in range(44100*200)))"
-          afconvert -f adts -d aac tone.wav "$PWD/tone.aac"
           git fetch -q --depth 1 origin tag v0.13.1
           git worktree add -q before v0.13.1
-          python3 mac/tone.py before "$PWD/tone.aac"
+          python3 mac/tone.py before
           (cd before && CARGO_TARGET_DIR=$PWD/../target cargo +stable build --release --target $here)
           cp target/$here/release/sidetune before/sidetune
           bash mac/bundle.sh before/sidetune
           bash mac/try.sh sound-before
           git worktree remove --force before
-          python3 mac/tone.py . "$PWD/tone.aac"
+          python3 mac/tone.py .
           touch src/main.rs
           cargo +stable build --release --target $here
           bash mac/bundle.sh target/$here/release/sidetune

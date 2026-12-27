@@ -121,14 +121,17 @@ sound() {
   [ -x sound ] || swiftc -O mac/sound.swift -o sound || return
   ./sound list
   [ -n "$(./sound list)" ] || return
-  ./sound make Speakers 48000; ./sound make Pods 24000; ./sound make Buds 44100; sleep 1; ./sound use Speakers; sleep 1; ./sound list
+  ./sound make Speakers 48000; 
+  # (A real one with another rate, if there is one.)
+  pods="Null Audio Device"; [ "$(./sound list | wc -l)" -gt 2 ] && ./sound list | grep -q "^  $pods" || { pods=Pods; ./sound make Pods 24000; }
+  ./sound make Buds 44100; sleep 1; ./sound use Speakers; sleep 1; ./sound list
   start sound "edge=right"; ./hand move p 150 160; ./hand click p 150 368; sleep 3; shot 90-plays; ./sound who $app
-  echo "headphones connect"; ./sound use Pods; sleep .3; ./sound who $app; sleep 2; ./sound who $app; shot 91-connected
-  echo "others, at once"; ./sound use Buds; ./sound use Pods; ./sound use Buds; sleep 2.5; ./sound who $app
+  echo "headphones connect"; ./sound use "$pods"; sleep .3; ./sound who $app; sleep 2; ./sound who $app; shot 91-connected
+  echo "others, at once"; ./sound use Buds; ./sound use "$pods"; ./sound use Buds; sleep 2.5; ./sound who $app
   echo "they go back in their case"; ./sound drop Buds; sleep .5; ./sound use Speakers; sleep 2.5; ./sound who $app; shot 92-gone
-  echo "paused, then headphones, then play"; ./hand click p 150 368; sleep .5; ./sound use Pods; sleep 1.5; ./hand click p 150 368; sleep 1.5; ./sound who $app
+  echo "paused, then headphones, then play"; ./hand click p 150 368; sleep .5; ./sound use "$pods"; sleep 1.5; ./hand click p 150 368; sleep 1.5; ./sound who $app
   echo "paused for long"; ./hand click p 150 368; sleep 33; ./sound who $app; ./sound use Speakers; sleep 1; ./hand click p 150 368; sleep 2; ./sound who $app; shot 93-again
-  end "sound"; quit; ./sound drop Speakers; ./sound drop Pods
+  end "sound"; quit; ./sound drop Speakers; [ "$pods" = Pods ] && ./sound drop Pods
 }
 
 update() {
