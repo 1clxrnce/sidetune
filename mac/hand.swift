@@ -62,11 +62,23 @@ case "drag":
 case "icon":
     // The one in the menu bar. (With anything after it, the right button.)
     // From macOS 26 on they're all the system's own windows, and the newest is the one furthest left.
-    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-    let r = windows().first { $0.2 == 25 }?.1 ?? all.filter { $0["kCGWindowLayer"] as? Int == 25 }
-        .map { CGRect(dictionaryRepresentation: $0["kCGWindowBounds"] as! CFDictionary)! }
-        .filter { $0.width < 60 && $0.minY < 5 }.min { $0.minX < $1.minX }!
-    let at = CGPoint(x: r.midX, y: r.midY)
+    var r: CGRect? = nil
+    for w in windows() where w.2 == 25 { r = w.1 }
+    if r == nil {
+        let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        for w in all {
+            let layer = w[kCGWindowLayer as String] as? Int ?? 0
+            if layer != 25 { continue }
+            let b = CGRect(dictionaryRepresentation: w[kCGWindowBounds as String] as! CFDictionary)!
+            let left = r?.minX ?? CGFloat.infinity
+            if b.width < 60 && b.minY < 5 && b.minX < left { r = b }
+        }
+    }
+    guard let found = r else {
+        print("no icon")
+        exit(1)
+    }
+    let at = CGPoint(x: found.midX, y: found.midY)
     glide(at)
     let right = a.count > 1
     mouse(right ? .rightMouseDown : .leftMouseDown, at, right ? .right : .left)

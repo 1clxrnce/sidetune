@@ -42,11 +42,12 @@ jobs:
           bash mac/bundle.sh target/{x86_64,aarch64}-apple-darwin/release/sidetune
           ditto -c -k --keepParent SideTune.app pictures/SideTune-Mac.zip
 
-      # The tests that ask YouTube are left out: it often turns GitHub's computers away.
+      # The tests that ask YouTube are left out: it often turns GitHub's computers away. So does
+      # GitHub itself, when asked for a checksum. ("Try it" has a real update.)
       - name: Test
         if: ${{ !cancelled() }}
         run: |
-          cargo +stable test --release --locked -- --skip yt:: --skip stream:: 2>&1 | tee pictures/tests.txt
+          cargo +stable test --release --locked -- --skip yt:: --skip stream:: --skip downloads_what 2>&1 | tee pictures/tests.txt
 
       - name: Try it
         if: ${{ !cancelled() }}
