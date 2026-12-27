@@ -1,25 +1,13 @@
-mac/try.sh: line 118: ./hand: No such file or directory
-mac/try.sh: line 123: ./hand: No such file or directory
-mac/try.sh: line 123: ./hand: No such file or directory
-mac/try.sh: line 124: ./hand: No such file or directory
-mac/try.sh: line 123: ./hand: No such file or directory
-mac/try.sh: line 123: ./hand: No such file or directory
-mac/try.sh: line 124: ./hand: No such file or directory
-mac/try.sh: line 125: ./hand: No such file or directory
-mac/try.sh: line 123: ./hand: No such file or directory
-mac/try.sh: line 123: ./hand: No such file or directory
-mac/try.sh: line 124: ./hand: No such file or directory
-mac/try.sh: line 123: ./hand: No such file or directory
-mac/try.sh: line 123: ./hand: No such file or directory
-mac/try.sh: line 124: ./hand: No such file or directory
-mac/try.sh: line 128: ./hand: No such file or directory
-mac/try.sh: line 128: ./hand: No such file or directory
 full screen: only the icon, or nothing
-mac/try.sh: line 129: ./hand: No such file or directory
-mac/try.sh: line 129: ./hand: No such file or directory
-mac/try.sh: line 130: ./hand: No such file or directory
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 60.0, 1024.0, 678.0) x1.0
+mouse (200.0, 300.0) may post: true
+0 hand (0.0, -32.0, 1024.0, 32.0)
+0 hand (0.0, 0.0, 1024.0, 768.0)
 after the shortcut the same
-mac/try.sh: line 130: ./hand: No such file or directory
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 60.0, 1024.0, 678.0) x1.0
+mouse (200.0, 300.0) may post: true
 afterwards the notch is back
-mac/try.sh: line 131: ./hand: No such file or directory
+layer 3 alpha 1 (1006.0, 286.0, 18.0, 166.0)
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
+mouse (200.0, 300.0) may post: true
 full: still running
