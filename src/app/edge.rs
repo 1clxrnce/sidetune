@@ -347,10 +347,12 @@ impl App {
             let c = Canvas::on_screen(4, 4).ok()?;
             lines.iter().map(|l| c.width(l, font) + 1).max()?.min(room)
         };
-        let h = line * lines.len() as i32;
+        // At the sides there's room for two rows. One alone is in the middle, so that nothing moves.
+        let h = if self.edge == Edge::Top { line } else { 2 * line };
+        let top = (h - line * lines.len() as i32) / 2;
         let mut c = Canvas::on_screen(w, h).ok()?;
         for (text, i) in lines.iter().zip(0..) {
-            c.text(text, Rc { x: 0, y: i * line, w, h: line }, font, draw::mix(FAINT, TEXT, 0.6), Align::Left);
+            c.text(text, Rc { x: 0, y: top + i * line, w, h: line }, font, draw::mix(FAINT, TEXT, 0.6), Align::Left);
         }
         Some(Label { w, h, pixels: c.pixels().to_vec() })
     }

@@ -143,7 +143,7 @@ pub const WORDS: f32 = 0.88;
 
 /// How wide a line of them may be, and how high it is.
 pub fn words_room(edge: Edge, scale: f32) -> (i32, i32) {
-    let w = if edge == Edge::Top { 220.0 } else { 140.0 };
+    let w = if edge == Edge::Top { 220.0 } else { 112.0 };
     ((w * scale).round() as i32, (16.0 * WORDS * scale).round() as i32)
 }
 
@@ -158,8 +158,12 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
         _ => (px(14.0), small + 2.0 * px(5.0), px(60.0), px(76.0)),
     };
     let card = matches!(shown, Shown::Name(_)) && edge != Edge::Top;
-    // What's before and after the words, and the cover beside them.
-    let sung = (px(8.0) + if edge == Edge::Top { small } else { px(24.0) } + px(8.0), px(12.0) + bars + px(10.0));
+    // The cover beside the words, and what's before and after them. At the sides the cover has the
+    // same room above, below and beside it.
+    let (pic, sung) = match edge {
+        Edge::Top => (small, (px(8.0) + small + px(8.0), px(12.0) + bars + px(10.0))),
+        _ => (px(24.0), (px(if edge == Edge::Left { 9.0 } else { 7.0 }) + px(24.0) + px(8.0), px(11.0) + bars + px(10.0))),
+    };
     // Half its length along the edge, and how far it comes out.
     let (mut half, mut deep) = match shown {
         Shown::Idle => (px(44.0), thin),
@@ -170,7 +174,8 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
         Shown::Name(w) if card => (large / 2.0 + px(8.0), px(10.0) + large + px(10.0) + w as f32 + px(14.0) + bars + px(12.0)),
         Shown::Name(w) => (((pad + small + gap + w as f32 + px(12.0) + bars + gap) / 2.0).ceil(), thick),
         Shown::Words(w, _) if edge == Edge::Top => (((sung.0 + w as f32 + sung.1) / 2.0).ceil(), thick),
-        Shown::Words(w, h) => (((h as f32 / 2.0).ceil() + px(5.0)).max(px(16.0)), sung.0 + w as f32 + sung.1),
+        // (As high with one row as with two, so that it stays calm.)
+        Shown::Words(w, _) => ((pic / 2.0).ceil() + px(7.0), sung.0 + w as f32 + sung.1),
     };
     if swell && shown != Shown::Gone {
         half += px(4.0);
@@ -211,14 +216,14 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
         }
         Shown::Words(w, h) => {
             // What's near the edge doesn't move when a line is longer.
-            let (w, h, pic) = (w as f32, h as f32, sung.0 - 2.0 * px(8.0));
+            let (w, h) = (w as f32, h as f32);
             let (x, middle) = match edge {
                 Edge::Top => (sung.0 - ((sung.0 + w + sung.1) / 2.0).ceil(), mid),
                 Edge::Left => (sung.0, 0.0),
                 Edge::Right => (-sung.1 - w, 0.0),
             };
-            let cover = square(pic, [x - px(8.0) - pic / 2.0, middle], px(5.0));
-            (cover, [x + w + px(12.0) + bars / 2.0, middle], [at(-half / 2.0, mid), at(half / 2.0, mid)], [x, (middle - h / 2.0).round()])
+            let cover = square(pic, [x - px(8.0) - pic / 2.0, middle], px(if edge == Edge::Top { 5.0 } else { 7.0 }));
+            (cover, [x + w + px(if edge == Edge::Top { 12.0 } else { 11.0 }) + bars / 2.0, middle], [at(-half / 2.0, mid), at(half / 2.0, mid)], [x, (middle - h / 2.0).round()])
         }
         _ => {
             let cover = square(small, at(pad - half + small / 2.0, mid), px(5.0));
@@ -233,7 +238,7 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
         Shown::Little => (px(5.0), px(4.0)),
         Shown::Gone => (0.0, 0.0),
         _ if card => (px(15.0), px(8.0)),
-        Shown::Words(..) => (px(10.0), px(6.0)),
+        Shown::Words(..) => (px(if edge == Edge::Top { 10.0 } else { 14.0 }), px(6.0)),
         _ => (px(13.0), px(7.0)),
     };
     let see = match shown {
