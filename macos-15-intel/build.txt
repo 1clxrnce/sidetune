@@ -1,2 +1,2 @@
-   Compiling sidetune v0.15.0 (/Users/runner/work/sidetune/sidetune)
-    Finished `release` profile [optimized] target(s) in 1m 55s
+   Compiling sidetune v0.16.0 (/Users/runner/work/sidetune/sidetune)
+    Finished `release` profile [optimized] target(s) in 1m 38s
