@@ -29,15 +29,18 @@ use crate::queue::{self, Entry, Queue, Repeat, Why};
 use crate::session::{self, Session};
 use crate::stream::{self, Buf};
 use crate::sys::*;
+use crate::update;
 use crate::voice::Voice;
 use crate::yt::{self, Card, Song};
 
 mod artist;
+mod color;
 mod edge;
 mod files;
 mod options;
 mod sound;
 mod paint;
+mod renew;
 #[cfg_attr(target_os = "macos", path = "app/tray_mac.rs")]
 mod tray;
 mod typed;
@@ -52,6 +55,7 @@ mod side;
 
 use artist::{Found, Kind, Shelf};
 use options::{Group, Opt};
+use renew::Renew;
 use side::{post, set_starts_with_windows, settings_path, spawn_com, starts_with_windows};
 #[cfg(windows)]
 pub use side::{CLASS, stop_starting};
@@ -106,6 +110,7 @@ const SHADE: usize = 13;
 const CROSS: usize = 14;
 const LEFT: usize = 15;
 const SLIM: usize = 16;
+const RENEW: usize = 17;
 
 /// Numbers for the keys that work in every app. The first opens the search.
 const SHORTCUT: i32 = 1;
@@ -171,6 +176,11 @@ enum Event {
     /// The user has chosen a file for a backup, or not: whether it's written, or what's in it.
     Kept(Option<bool>),
     Brought(Option<Option<Library>>),
+    /// Whether there's a newer version, and if the user asked for that.
+    Newer(bool, Result<Option<String>>),
+    /// How much of it is there, in percent, and that it's in its place.
+    Coming(u32),
+    Renewed(Result<()>),
 }
 
 /// A song's album art, and the link it came from.
@@ -232,6 +242,9 @@ enum Hit {
     Size(usize),
     /// How long songs overlap.
     Smooth(usize),
+    /// One of the colours, and the bar with all others.
+    Swatch(usize),
+    Hue,
     /// The ✕ in the corner. It asks whether to put the panel away or to close the app.
     Quit,
     /// A line of the menu, and everything outside the menu.
@@ -395,6 +408,9 @@ struct Toast {
 enum Offer {
     ShowQueue,
     Undo(Undo),
+    /// The newer version, or the page to download it from.
+    Update,
+    Download,
 }
 
 /// What to put back.
@@ -516,6 +532,8 @@ struct App {
     look: Look,
     /// The cover's accent. The glass may need it lighter.
     accent: u32,
+    /// The panel's own colour, instead of the cover's.
+    theme: Option<u32>,
     /// If the panel is glass, and what kind.
     glass: Option<Glass>,
     strength: Strength,
@@ -566,6 +584,8 @@ struct App {
     pinned: bool,
     open: bool,
     glide: Option<Glide>,
+    /// When the last frame of whatever moves was.
+    stepped: Option<Instant>,
     /// Where the panel is now.
     xy: (i32, i32),
     /// Windows makes its corners round. (Before Windows 11 it doesn't.)
@@ -625,6 +645,9 @@ struct App {
     covers: Covers,
     menu: Option<Menu>,
     toast: Option<Toast>,
+    renew: Renew,
+    /// The user was told about the newer version.
+    mentioned: bool,
     lift: Option<Lift>,
     autostart: bool,
 
@@ -857,6 +880,7 @@ impl App {
             Page::Songs(place) => Some((self.name_of(place), count(self.kept(place).len()))),
             Page::Options(None) => Some(("Options".into(), String::new())),
             Page::Options(Some(Group::Sleep)) => Some(("Sleep timer".into(), self.nap_end.map_or(String::new(), |_| format!("Music stops in {}", self.nap_left())))),
+            Page::Options(Some(Group::Color)) => Some(("Color".into(), self.theme_name().into())),
             Page::Options(Some(Group::More)) => Some(("More options".into(), String::new())),
             Page::Options(Some(g)) => {
                 let off = self.light && match g {
@@ -1055,6 +1079,8 @@ impl App {
             Hit::Style(style) => self.one_of_three(Opt::Style, style as i32),
             Hit::Size(i) => self.one_of_three(Opt::Size, i as i32),
             Hit::Smooth(i) => self.one_of_three(Opt::Smooth, i as i32),
+            Hit::Swatch(i) => self.swatch(i),
+            Hit::Hue => self.hue_bar(),
             _ => Rc::default(),
         }
     }
@@ -1065,7 +1091,7 @@ impl App {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
         let controls = [Toast, Clear, Field, Home, Library, More, Quit, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, AddTo, By, Shuffle, Repeat, Mini];
-        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain([0, 1, 2].map(Smooth)).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)) {
+        if let Some(h) = controls.into_iter().chain(Edge::ALL.map(Dock)).chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain([0, 1, 2].map(Smooth)).chain((0..color::THEMES.len()).map(Swatch)).chain([Hue]).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)) {
             return h;
         }
         if !self.list_area().has(x, y) {
@@ -1197,6 +1223,7 @@ impl App {
             if let Some(t) = &self.toast {
                 unsafe { SetTimer(Some(self.hwnd), TOAST, t.ms, None) };
             }
+            self.mention();
         }
         self.guard();
     }
@@ -1296,8 +1323,12 @@ impl App {
         if self.tab_on && self.notch.moving() {
             self.frame();
         }
+        // How many frames at 60 a second this is. Some screens show twice as many.
+        let now = Instant::now();
+        let since = self.stepped.replace(now).map_or(1.0, |t| (now - t).as_secs_f32() * 60.0);
+        let frames = if since > 6.0 { 1.0 } else { since };
         if self.scroll != self.scroll_to {
-            self.scroll += (self.scroll_to - self.scroll) * 0.28;
+            self.scroll += (self.scroll_to - self.scroll) * (1.0 - 0.72f32.powf(frames));
             if (self.scroll - self.scroll_to).abs() < 0.6 {
                 self.scroll = self.scroll_to;
             }
@@ -1305,7 +1336,7 @@ impl App {
         }
         let pull = self.pull();
         if pull != 0 {
-            self.roll(self.scroll + (pull * self.px(5)) as f32, true);
+            self.roll(self.scroll + (pull * self.px(5)) as f32 * frames, true);
             self.carry(self.lift.as_ref().map_or(0, |l| l.y));
         }
     }
@@ -1398,7 +1429,7 @@ impl App {
 
     fn set_look(&mut self, look: Look) {
         side::dress(self.hwnd, self.edit, &look);
-        self.accent = self.art.as_deref().map_or(look.accent, |a| a.accent);
+        self.accent = self.natural();
         self.shine = None;
         self.look = look;
         self.make_blank();
@@ -1420,7 +1451,7 @@ impl App {
             self.glass = Some(Glass::new([self.hwnd, self.tab], move |lively| post(hwnd, Event::Glass(lively))));
         }
         if !on {
-            self.set_look(Look::new(self.art.as_deref().map(|a| &a.big), self.px(WIDTH), self.px(HEIGHT)));
+            self.set_look(self.plain_look());
         } else if self.open {
             self.look_behind(glass::Why::Fresh);
         }
@@ -1439,7 +1470,7 @@ impl App {
         let m = info.rcMonitor;
         let scale = self.dpi as f32 / 96.0;
         // (Until a new song's cover is here, the last one's colours stay.)
-        let wash = self.song().and(self.art.as_deref()).map(|a| a.wash);
+        let wash = self.theme.map(|c| (Wash::plain(c), glass::THEME)).or(self.song().and(self.art.as_deref()).map(|a| (a.wash, glass::ALBUM)));
         if let Some(g) = &mut self.glass {
             g.ask(why, Rc { x, y, w: s.size.0, h: s.size.1 }, Rc { x: m.left, y: m.top, w: m.right - m.left, h: m.bottom - m.top }, scale, self.strength, wash);
         }
@@ -1702,6 +1733,8 @@ impl App {
                 self.history = history;
                 self.history.save();
             }
+            Some(Offer::Update) => self.update(),
+            Some(Offer::Download) => side::browse(update::PAGE),
             None => {}
         }
         self.redraw();
@@ -1873,9 +1906,10 @@ impl App {
         let [rest, card] = notch::cover_sizes(self.scale());
         spawn_com(move || {
             if let Some(big) = cover(&url, size) {
-                let look = Look::new(Some(&big), w, h);
+                let (wash, accent) = (Wash::new(&big, w as f32 / h as f32), draw::accent(&big));
+                let look = Look::new(Some((wash, accent)), w, h);
                 let notch = [rest, card, size / 2].map(|s| big.small(s));
-                post(hwnd, Event::Art(Box::new(Cover { small: big.small(small), notch, wash: Wash::new(&big, w as f32 / h as f32), accent: draw::accent(&big), big, url }), look));
+                post(hwnd, Event::Art(Box::new(Cover { small: big.small(small), notch, wash, accent, big, url }), look));
             }
         });
     }
@@ -2196,21 +2230,19 @@ impl App {
             // The second check: the panel's size may have changed since it was asked for.
             Event::Art(art, look) if self.song().is_some_and(|s| s.thumb == art.url) && art.big.size == self.px(ART) => {
                 self.art = Some(art);
-                if let Some(bright) = self.shine {
-                    self.accent = self.art.as_deref().map_or(look.accent, |a| a.accent);
-                    self.look.accent = draw::over(self.accent, bright);
-                    self.make_blank();
+                if self.theme.is_some() {
                     self.redraw();
                     self.nudge();
-                    // The glass takes its colours.
-                    if self.open {
-                        self.look_behind(glass::Why::Watch);
-                    }
+                } else if self.shine.is_some() {
+                    self.recolor();
                 } else {
                     self.set_look(look);
                 }
             }
             Event::Ended(no) if no == self.play_no => self.ended(),
+            Event::Newer(wanted, found) => self.newer_came(wanted, found),
+            Event::Coming(much) => self.coming(much),
+            Event::Renewed(done) => self.renewed(done),
             Event::AudioLost => self.audio_lost(),
             Event::Glass(lively) => self.glazed(lively),
             Event::Beside(new) => self.beside(new),
@@ -2364,7 +2396,11 @@ impl App {
                 let by = self.place(Hit::Quit);
                 self.show_menu(Topic::App, vec![Do::Hide, Do::Quit], None, by, true);
             }
-            Hit::Bar | Hit::Volume => {
+            Hit::Swatch(i) => {
+                self.set_theme(Some(color::THEMES[i].1));
+                self.save();
+            }
+            Hit::Bar | Hit::Volume | Hit::Hue => {
                 self.drag = Some(hit);
                 unsafe { SetCapture(self.hwnd) };
                 self.drag(hit, x);
@@ -2560,6 +2596,8 @@ impl App {
         self.drag_to = self.fraction(h, x);
         if h == Hit::Volume {
             self.set_volume(self.drag_to);
+        } else if h == Hit::Hue {
+            self.slide_color(self.drag_to);
         }
         self.redraw();
     }
@@ -2728,6 +2766,7 @@ impl App {
             CROSS => self.cross(),
             LEFT => self.part(),
             SLIM => self.slim(),
+            RENEW => self.ask_newer(false),
             FRAME if self.busy() => self.step(),
             FRAME => {}
             _ => self.rest(),
@@ -2742,7 +2781,7 @@ impl App {
         self.cat = OnceCell::new();
         self.notch_fonts = Fonts::new(self.scale());
         self.art = None;
-        self.set_look(Look::new(None, self.px(WIDTH), self.px(HEIGHT)));
+        self.set_look(self.plain_look());
         self.fetch_art();
         self.covers.have.clear();
         self.menu = None;
@@ -2769,7 +2808,8 @@ impl App {
         let style = Style::NAMES[self.style as usize];
         let glass = if self.wants_glass { Strength::NAMES[self.strength as usize] } else { "off" };
         if let Some(p) = settings_path() {
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light);
+            let color = self.theme.map_or("cover".into(), |c| format!("{c:06x}"));
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ncolor={color}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light);
             _ = std::fs::write(p, s);
         }
     }
@@ -2895,6 +2935,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         dpi,
         look: Look::new(None, 1, 1),
         accent: 0,
+        theme: color::saved_theme(saved),
         glass: None,
         strength: saved_glass(saved).1,
         wants_glass: saved_glass(saved).0,
@@ -2923,6 +2964,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         pinned: setting(saved, "pinned").unwrap_or(false),
         open: false,
         glide: None,
+        stepped: None,
         xy: (0, 0),
         rounded,
         watch: Watch::default(),
@@ -2959,6 +3001,8 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         covers: Covers::default(),
         menu: None,
         toast: None,
+        renew: Renew::Unknown,
+        mentioned: false,
         lift: None,
         autostart: false,
         library,
@@ -3009,7 +3053,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
     let (left, top) = app.middle();
     app.top = setting(saved, "top").unwrap_or(top);
     app.left = setting(saved, "left").unwrap_or(left);
-    app.set_look(Look::new(None, app.px(WIDTH), app.px(HEIGHT)));
+    app.set_look(app.plain_look());
     app.fit();
     app.wear();
     app.resume(session::open());
@@ -3022,10 +3066,20 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
     if let Some(t) = trouble {
         app.tell(t.into(), None);
     }
+    let told = |what: &str| std::env::args().any(|a| a == what);
+    if told(update::UPDATED) {
+        app.tell(format!("Updated to version {}", update::VERSION), None);
+    }
     if app.pinned || !quiet {
         app.hold(WELCOME);
         app.reveal();
     }
+    // Music that played before an update goes on.
+    if told(update::GO_ON) && app.song().is_some() && app.paused {
+        app.toggle();
+    }
+    update::tidy();
+    unsafe { SetTimer(Some(app.hwnd), RENEW, renew::SOON, None) };
     APP.with(|a| *a.borrow_mut() = Some(app));
 }
 

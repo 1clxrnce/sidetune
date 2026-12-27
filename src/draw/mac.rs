@@ -67,12 +67,14 @@ fn symbol(icon: char) -> Option<&'static str> {
         '\u{e740}' => "arrow.up.left.and.arrow.down.right",
         '\u{e74d}' => "trash",
         '\u{e74e}' => "square.and.arrow.down",
+        '\u{e896}' => "arrow.down.circle",
         '\u{e74f}' => "speaker.slash",
         '\u{e765}' => "keyboard",
         '\u{e767}' | '\u{e994}' => "speaker.wave.2",
         '\u{e768}' => "play",
         '\u{e76c}' => "chevron.right",
         '\u{e770}' => "desktopcomputer",
+        '\u{e771}' => "paintbrush",
         '\u{e77b}' => "person",
         '\u{e790}' => "paintpalette",
         '\u{e7b3}' => "eye",
@@ -84,6 +86,7 @@ fn symbol(icon: char) -> Option<&'static str> {
         '\u{e81c}' => "clock",
         '\u{e893}' => "text.insert",
         '\u{e8b1}' => "shuffle",
+        '\u{e8b9}' => "photo",
         '\u{e8d6}' | '\u{ec4f}' => "music.note",
         '\u{e8e5}' => "folder",
         '\u{e8ed}' => "repeat.1",
@@ -184,11 +187,12 @@ unsafe fn context(pixels: *mut u32, w: i32, h: i32, clear: bool) -> Option<CFRet
     }
 }
 
-fn image(pixels: &[u32], w: i32, h: i32, clear: bool) -> Option<CFRetained<CGImage>> {
+/// The left part of these lines, each `wide` pixels long, as a picture.
+fn image(pixels: &[u32], wide: i32, w: i32, h: i32, clear: bool) -> Option<CFRetained<CGImage>> {
     unsafe {
         let data = CFData::new(None, pixels.as_ptr().cast(), size_of_val(pixels) as isize)?;
         let from = CGDataProvider::with_cf_data(Some(&data))?;
-        CGImage::new(w as usize, h as usize, 8, 32, w as usize * 4, space().as_deref(), kind(clear), Some(&from), null(), false, CGColorRenderingIntent::RenderingIntentDefault)
+        CGImage::new(w as usize, h as usize, 8, 32, wide as usize * 4, space().as_deref(), kind(clear), Some(&from), null(), false, CGColorRenderingIntent::RenderingIntentDefault)
     }
 }
 
@@ -284,7 +288,7 @@ impl Canvas {
 
     /// Shows it as the panel. `clear` says that it can be seen through.
     pub fn show(&self, clear: bool) {
-        if let Some(i) = image(self.all(), self.w, self.h, clear) {
+        if let Some(i) = image(self.all(), self.w, self.w, self.h, clear) {
             sys::show(&i);
         }
     }
@@ -292,15 +296,17 @@ impl Canvas {
     /// Hands the top left part of the canvas to the notch's window at `at`, with how solid each
     /// pixel is. (`only` is the part that has changed. Here all of it goes.)
     pub fn layer(&self, _: HWND, at: Rc, _: Option<Rc>) {
-        let mut part: Vec<u32> = self.all().chunks_exact(self.w as usize).take(at.h as usize).flat_map(|row| &row[..at.w as usize]).copied().collect();
-        let Some(solid) = image(&part, at.w, at.h, true) else { return };
+        // (While it moves, this happens for every frame. So its pixels are only copied once.)
+        let rows = &self.all()[..(self.w * at.h) as usize];
+        let Some(solid) = image(rows, self.w, at.w, at.h, true) else { return };
         let Some(back) = sys::notch_back(at.x, at.y, at.w, at.h) else { return sys::show_notch(&solid, None, at.x, at.y, at.w, at.h) };
         // Its rim is half there already, and stays.
-        let was = part.clone();
+        let was: Vec<u32> = rows.chunks_exact(self.w as usize).flat_map(|row| &row[..at.w as usize]).copied().collect();
+        let mut part = was.clone();
         let whole = |p: u32| p >> 24 == 255;
         super::see_through(&mut part, |i| whole(was[i]).then_some(back), 0.7, sys::DARK);
         part.iter_mut().zip(was).filter(|(_, was)| !whole(*was)).for_each(|(p, was)| *p = was);
-        if let Some(i) = image(&part, at.w, at.h, true) {
+        if let Some(i) = image(&part, at.w, at.w, at.h, true) {
             sys::show_notch(&i, Some(&solid), at.x, at.y, at.w, at.h);
         }
     }

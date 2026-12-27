@@ -64,6 +64,19 @@ impl Places {
     fn exe(&self) -> PathBuf {
         self.home.join("SideTune.exe")
     }
+
+    /// Writes a line of what Windows' settings know about the app.
+    fn set(&self, name: &str, kind: REG_VALUE_TYPE, bytes: &[u8]) -> Result<()> {
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, self.list, PCWSTR(wide(name).as_ptr()), kind.0, Some(bytes.as_ptr().cast()), bytes.len() as u32).ok().map_err(Error::other) }
+    }
+
+    fn say(&self, name: &str, text: &str) -> Result<()> {
+        self.set(name, REG_SZ, &wide(text).iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>())
+    }
+
+    fn count(&self, name: &str, n: u32) -> Result<()> {
+        self.set(name, REG_DWORD, &n.to_le_bytes())
+    }
 }
 
 fn same(a: &Path, b: &Path) -> bool {
@@ -140,18 +153,21 @@ fn install(to: &Places, on_desktop: bool) -> Result<()> {
         ("UninstallString", format!("\"{exe}\" {REMOVE}")),
         ("QuietUninstallString", format!("\"{exe}\" {REMOVE} {}", app::QUIET)),
     ];
-    let numbers = [("EstimatedSize", app.len() as u32 / 1024), ("NoModify", 1), ("NoRepair", 1)];
-    let set = |name: &str, kind: REG_VALUE_TYPE, bytes: &[u8]| unsafe {
-        RegSetKeyValueW(HKEY_CURRENT_USER, to.list, PCWSTR(wide(name).as_ptr()), kind.0, Some(bytes.as_ptr().cast()), bytes.len() as u32).ok()
-    };
     for (name, text) in words {
-        let bytes: Vec<u8> = wide(&text).iter().flat_map(|c| c.to_le_bytes()).collect();
-        set(name, REG_SZ, &bytes).map_err(Error::other)?;
+        to.say(name, &text)?;
     }
-    for (name, n) in numbers {
-        set(name, REG_DWORD, &n.to_le_bytes()).map_err(Error::other)?;
+    for (name, n) in [("EstimatedSize", app.len() as u32 / 1024), ("NoModify", 1), ("NoRepair", 1)] {
+        to.count(name, n)?;
     }
     Ok(())
+}
+
+/// The app has updated itself. If it's the one that was installed, Windows' settings say so.
+pub fn is_now(exe: &Path, version: &str, size: usize) {
+    if let Some(p) = places().filter(|p| same(exe, &p.exe())) {
+        _ = p.say("DisplayVersion", version);
+        _ = p.count("EstimatedSize", size as u32 / 1024);
+    }
 }
 
 fn remove(from: &Places, songs_too: bool) -> Result<()> {
@@ -163,7 +179,7 @@ fn remove(from: &Places, songs_too: bool) -> Result<()> {
         std::fs::rename(&exe, std::env::temp_dir().join(format!("SideTune-removed-{}.exe", std::process::id())))?;
     }
     app::stop_starting(&exe);
-    for file in [from.desktop.join(LINK), from.menu.join(LINK), from.home.join("SideTune.ini"), from.home.join("SideTune.new")] {
+    for file in [from.desktop.join(LINK), from.menu.join(LINK), from.home.join("SideTune.ini"), from.home.join("SideTune.new"), from.home.join("SideTune.old")] {
         _ = std::fs::remove_file(file);
     }
     // (Only if nothing else is in it.)
@@ -191,7 +207,7 @@ pub fn first() -> bool {
         return false;
     }
     // One with its settings beside it has been told to stay where it is.
-    if has(app::QUIET) || same(&me, &to.exe()) || me.with_extension("ini").exists() {
+    if has(app::QUIET) || has(crate::update::UPDATED) || same(&me, &to.exe()) || me.with_extension("ini").exists() {
         return true;
     }
     let job = if to.exe().exists() { Job::Update } else { Job::Install };

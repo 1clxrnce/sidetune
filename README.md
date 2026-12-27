@@ -27,7 +27,7 @@ notch. Point at it and it grows into the player, move away and it shrinks again.
 
 <table>
 <tr><td>🔎&nbsp;<b>Finds&nbsp;anything</b></td><td>Songs, artists, albums and playlists from YouTube Music, with suggestions while you type</td></tr>
-<tr><td>🎨&nbsp;<b>Wears&nbsp;your&nbsp;music</b></td><td>The player is made of glass, and takes the colours of the album cover</td></tr>
+<tr><td>🎨&nbsp;<b>Wears&nbsp;your&nbsp;music</b></td><td>The player is made of glass, and takes the colours of the album cover, or a colour you pick</td></tr>
 <tr><td>📌&nbsp;<b>Goes&nbsp;where&nbsp;you&nbsp;want</b></td><td>Drag it to the left, the top or the right, anywhere along the edge, on any screen</td></tr>
 <tr><td>❤️&nbsp;<b>Keeps&nbsp;your&nbsp;music</b></td><td>Liked songs, playlists and a queue, all on your computer. No account to make</td></tr>
 <tr><td>🎚️&nbsp;<b>Sounds&nbsp;even</b></td><td>Quiet songs are raised to match the others, and songs can fade into each other</td></tr>
@@ -54,7 +54,9 @@ notch. Point at it and it grows into the player, move away and it shrinks again.
 
 You can delete the downloaded file after that.
 
-**Newer version?** Download it, open it, and click **Update**. Your songs, playlists and options stay.
+**Newer version?** SideTune tells you when there is one. Click **Update**, and it does the rest: your
+songs, playlists and options stay, and the music goes on where it was. (From 0.12.0 or older, download
+it once more, open it, and click **Update**.)
 
 **Don't want it any more?** Remove it in Windows' Settings, under Apps, Installed apps.
 
@@ -69,13 +71,13 @@ keeps its settings beside it.
 2. Open SideTune. Your Mac stops it the first time, because the app isn't registered with Apple.
    Click **Done**, not "Move to Trash".
 3. Open **System Settings**, then **Privacy & Security**, scroll down, and click **Open Anyway**
-   beside SideTune. That's only needed once for each version you download.
+   beside SideTune. That's only needed once for each version you download yourself.
 4. Point at the notch at the edge of your screen, type a song, and press Enter.
 
 It works on Macs with Apple's chips and with Intel's, from macOS 11 on.
 
-**Newer version?** Quit SideTune, and drag the new one into Applications in its place. Your songs,
-playlists and options stay.
+**Newer version?** SideTune tells you when there is one. Click **Update**, and it does the rest. (From
+0.12.0, download it once more, quit SideTune, and drag the new one into Applications in its place.)
 
 **Don't want it any more?** Turn "Open at login" off if you use it, quit SideTune, and drag it from
 Applications to the Trash.
@@ -143,10 +145,11 @@ The options are a short list, and each line opens a small page:
   song. It fades away over the last 20 seconds.
 - **Sound**: even volume, which raises quiet songs so that you don't have to, and crossfade,
   which starts the next song while this one fades out, over 3 or 6 seconds.
-- **Look**: clear, medium or frosted glass, or no glass, with only the colours of the album cover.
+- **Look**: clear, medium or frosted glass, or no glass. Under **Color**, pick pink,
+  another of the ten colours, or slide to any other one. Or leave it on the album cover's colours.
 - **Notch**: its place, how much of it there is, its size, and whether it's glass too.
 - **General**: keep the player open, start with Windows (or open at login), suggestions, and lightweight mode.
-  Under "More options": save your playlists and liked songs to a file, add them from one, and
+  Under "More options": check for updates, save your playlists and liked songs to a file, add them from one, and
   the keyboard shortcuts.
 
 After a shortcut, the notch shows for a moment what it did.
@@ -205,6 +208,20 @@ songs or so are shown.
 The last 50 songs you played are listed too, once you've heard half a minute or half of the song. That
 list is only on your PC, in `%APPDATA%\SideTune\history.json`. Right-click a song to take it
 out, or click Clear to empty the list.
+
+</details>
+
+<details>
+<summary><b>Updates</b></summary>
+<br>
+
+Once a day, and when it opens, SideTune asks GitHub which version is the newest. Nothing about you or
+your music is sent with that. If there's a newer one, it says so once, and a dot on ⋯ stays until you
+update. It never updates by itself.
+
+Click **Update** and it downloads the new version, checks that it's exactly what was published here,
+takes its place, and opens again. If anything goes wrong, you keep the version you have. To look for
+yourself, click ⋯, then General, then "More options".
 
 </details>
 
@@ -281,7 +298,7 @@ To publish a version, raise it in `Cargo.toml` and push a tag with the same numb
 - `src/queue.rs` decides what plays next.
 - `src/library.rs` keeps the liked songs and playlists, `src/history.rs` what you played last,
   and `src/session.rs` where you left off.
-- `src/setup.rs` installs, updates and removes the app.
+- `src/setup.rs` installs and removes the app on Windows, and `src/update.rs` gets newer versions.
 - `src/media.rs` tells Windows what plays, and gets the media keys from it.
 - `src/app.rs` is the window: what it does, and when it comes and goes. `src/app/paint.rs` is
   what it looks like, `src/app/typed.rs` has the suggestions and links, `src/app/artist.rs` the
@@ -292,7 +309,7 @@ To publish a version, raise it in `Cargo.toml` and push a tag with the same numb
   the icon beside the clock.
 - `src/notch.rs` draws the notch and moves it. `src/meter.rs` listens to the song for its bars.
 - `src/glass.rs` copies what's behind the player and turns it into glass.
-- `src/draw.rs` draws it all with plain Windows calls, and picks the colours from the cover.
+- `src/draw.rs` draws it all with plain Windows calls, and picks the colours from the cover or the theme.
 - `src/mac.rs` and the files named `mac.rs` or `_mac.rs` do on a Mac what Windows does in the others.
 
 The approach (which requests to make, and playing them through rodio) comes from

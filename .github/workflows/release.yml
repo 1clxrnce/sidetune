@@ -73,7 +73,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo "**Windows:** download **SideTune.exe** below, open it, and click **Install**. If you have SideTune already, the same file updates it. The app isn't signed, so Windows may say that it protected your PC. Click **More info**, then **Run anyway**."
+            echo "**Windows:** download **SideTune.exe** below, open it, and click **Install**. If you have SideTune 0.13.0 or newer already, click **Update** in the app instead. For an older one, the same file updates it. The app isn't signed, so Windows may say that it protected your PC. Click **More info**, then **Run anyway**."
             echo
             echo "**Mac:** download **SideTune-Mac.zip**, open it, and drag SideTune into Applications. Your Mac stops it the first time. Click **Done**, then go to **System Settings**, **Privacy & Security**, and click **Open Anyway**."
             echo
@@ -81,4 +81,6 @@ jobs:
             echo
             sha256sum SideTune.exe SideTune-Mac.zip | while read -r sum name; do echo "SHA-256 of $name: \`$sum\`"; echo; done
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" SideTune.exe SideTune-Mac.zip --repo "$GITHUB_REPOSITORY" --verify-tag --title "SideTune ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          # (The app looks in here before it updates itself.)
+          sha256sum SideTune.exe SideTune-Mac.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" SideTune.exe SideTune-Mac.zip SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag --title "SideTune ${GITHUB_REF_NAME#v}" --notes-file notes.md

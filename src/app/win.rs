@@ -10,7 +10,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetS
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-use windows::Win32::UI::Shell::{DefSubclassProc, FOS_FORCEFILESYSTEM, FileOpenDialog, FileSaveDialog, IFileDialog, SIGDN_FILESYSPATH, SetWindowSubclass};
+use windows::Win32::UI::Shell::{DefSubclassProc, FOS_FORCEFILESYSTEM, FileOpenDialog, FileSaveDialog, IFileDialog, SIGDN_FILESYSPATH, SetWindowSubclass, ShellExecuteW};
 use windows::core::{BOOL, GUID, PCWSTR, w};
 
 use std::path::PathBuf;
@@ -157,6 +157,12 @@ pub(super) fn full_screen(monitor: HMONITOR) -> bool {
             && r.right >= info.rcMonitor.right
             && r.bottom >= info.rcMonitor.bottom
     }
+}
+
+/// Opens a page in the browser.
+pub(super) fn browse(link: &str) {
+    let link = wide(link);
+    unsafe { ShellExecuteW(None, w!("open"), PCWSTR(link.as_ptr()), None, None, SW_SHOWNORMAL) };
 }
 
 /// Ends the app, once it's done with what it does now.
@@ -537,6 +543,7 @@ pub fn run() -> Result<()> {
         }
         // Here rather than when the thread ends: the sound system needs the thread alive.
         APP.with(|a| a.borrow_mut().take());
+        crate::update::closed();
     }
     Ok(())
 }

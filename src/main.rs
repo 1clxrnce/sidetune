@@ -17,6 +17,7 @@ mod session;
 mod setup;
 mod stream;
 mod sys;
+mod update;
 mod voice;
 mod yt;
 

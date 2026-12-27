@@ -88,7 +88,7 @@ pub struct Audio {
     pub loud_db: f32,
 }
 
-fn agent() -> &'static Agent {
+pub fn agent() -> &'static Agent {
     static A: OnceLock<Agent> = OnceLock::new();
     A.get_or_init(|| {
         Agent::config_builder()

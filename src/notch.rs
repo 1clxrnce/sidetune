@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use crate::sys::HWND;
 
-use crate::draw::{Canvas, Edge, Picture, Rc, WHITE, mix, pack, rgb};
+use crate::draw::{Canvas, Edge, Picture, Rc, WHITE, blend, in_rows, mix, pack, rgb};
 use crate::glass::Shades;
 use crate::meter::BANDS;
 
@@ -429,11 +429,30 @@ impl Notch {
     }
 
     fn paint(&self, canvas: &mut Canvas, area: Rc, scene: &Scene) {
+        let (wide, from) = (canvas.w, (self.space.x, self.space.y));
+        let view = View { at: self.at, tall: self.tall, name: self.name.as_ref(), panel: self.panel.as_ref() };
+        let rows = &mut canvas.pixels()[(area.y * wide) as usize..((area.y + area.h) * wide) as usize];
+        in_rows(rows, wide as usize, |first, pixels| {
+            let (y, h) = (area.y + first as i32, (pixels.len() / wide as usize) as i32);
+            view.paint(Pen { wide, from, area: Rc { y, h, ..area }, pixels }, scene);
+        });
+    }
+}
+
+/// What the notch shows right now.
+struct View<'a> {
+    at: Pose,
+    tall: [f32; BANDS],
+    name: Option<&'a Label>,
+    panel: Option<&'a Shot>,
+}
+
+impl View<'_> {
+    fn paint(&self, mut pen: Pen, scene: &Scene) {
         let (pose, scale) = (&self.at, scene.scale);
         // What leaves is gone early, and what comes appears late, so the two don't mix.
         let see = |part: usize| smooth(35.0, 100.0, pose.see[part]);
-        let mut pen = Pen { wide: canvas.w, from: (self.space.x, self.space.y), area, pixels: canvas.pixels() };
-        let panel = self.panel.as_ref().map(|p| (p, smooth(6.0, 72.0, pose.see[PANEL])));
+        let panel = self.panel.map(|p| (p, smooth(6.0, 72.0, pose.see[PANEL])));
         pen.body(pose, scene.edge, scale, scene.shades.as_ref(), panel);
 
         let line = see(LINE);
@@ -456,7 +475,7 @@ impl Notch {
                 pen.stroke([x, pose.bars[1] - half, x, pose.bars[1] + half], bar, scene.accent, bars);
             }
         }
-        if let Some(name) = &self.name {
+        if let Some(name) = self.name {
             // The bars uncover it on their way, so the two never mix.
             let end = pose.bars[0] - bars_wide(scale) / 2.0 - 3.0 * scale;
             pen.label(pose.name, name, see(NAME), |x| ((end - x) / (8.0 * scale)).clamp(0.0, 1.0));
@@ -484,10 +503,8 @@ fn length(x: f32, y: f32) -> f32 {
     (x * x + y * y).sqrt()
 }
 
-/// Between two colours. `t` goes to 256.
-fn blend(a: u32, b: u32, t: u32) -> u32 {
-    let part = |m: u32| (((a & m) * (256 - t) + (b & m) * t) >> 8) & m;
-    part(0xff00ff) | part(0x00ff00)
+fn cube(v: f32) -> f32 {
+    v * v * v
 }
 
 /// The outline, seen from the edge of the screen.
@@ -522,20 +539,41 @@ impl Shape {
         let deep = (self.near - away).max(away - self.far);
         let round = if away - self.near < self.far - away { self.near_round } else { self.round };
         let (a, b) = (side + round, deep + round);
-        let body = length(a.max(0.0), b.max(0.0)) + a.max(b).min(0.0) - round;
+        let body = (if a > 0.0 && b > 0.0 { length(a, b) } else { a.max(b).max(0.0) }) + a.max(b).min(0.0) - round;
         if side > -2.0 && side < self.ear && away < self.ear { body.min(self.ear - length(side - self.ear, away - self.ear)) } else { body }
     }
 
+    /// The part of a line of pixels (whose middle is at `y`) that's `deep_inside`, from the first
+    /// to the one after the last.
+    fn deep(&self, edge: Edge, y: f32) -> (i32, i32) {
+        let (mut from, mut to) = (f32::MAX, f32::MIN);
+        // Two rectangles: how far they go along the edge, and away from it.
+        for (long, near, far) in [(self.half - self.round.max(0.0) - 2.0, self.near + 2.0, self.far - 2.0), (self.half - 2.0, self.near + self.near_round + 2.0, self.far - self.round - 2.0)] {
+            let along = (self.middle - long, self.middle + long);
+            let (x, down) = match edge {
+                Edge::Top => (along, (near, far)),
+                Edge::Left => ((near, far), along),
+                Edge::Right => ((-far, -near), along),
+            };
+            if y > down.0 && y < down.1 && x.0 < x.1 {
+                (from, to) = (from.min(x.0), to.max(x.1));
+            }
+        }
+        if from < to { ((from - 0.5).floor() as i32 + 1, (to - 0.5).ceil() as i32) } else { (0, 0) }
+    }
+
     /// Surely inside, and not at the rim.
+    #[cfg(test)]
     fn deep_inside(&self, along: f32, away: f32) -> bool {
         let side = self.half - (along - self.middle).abs();
         side > self.round + 2.0 && away > self.near + 2.0 && away < self.far - 2.0 || side > 2.0 && away > self.near + self.near_round + 2.0 && away < self.far - self.round - 2.0
     }
 }
 
-/// Draws on a part of the canvas. Its pixels know how solid they are, and are already darker by
+/// Draws on some rows of the canvas. Its pixels know how solid they are, and are already darker by
 /// that much, as Windows wants it.
 struct Pen<'a> {
+    /// They begin with the first row of the area.
     pixels: &'a mut [u32],
     wide: i32,
     /// The place of the first pixel, from the middle of the notch.
@@ -550,7 +588,7 @@ impl Pen<'_> {
         let (a, (x0, y0)) = (self.area, self.from);
         let across = (r[0].floor() as i32 - x0).max(a.x)..(r[2].ceil() as i32 - x0).min(a.x + a.w);
         for y in (r[1].floor() as i32 - y0).max(a.y)..(r[3].ceil() as i32 - y0).min(a.y + a.h) {
-            let line = &mut self.pixels[(y * self.wide) as usize..];
+            let line = &mut self.pixels[((y - a.y) * self.wide) as usize..];
             for x in across.clone() {
                 paint(&mut line[x as usize], (x + x0) as f32 + 0.5, (y + y0) as f32 + 0.5);
             }
@@ -588,27 +626,22 @@ impl Pen<'_> {
         let base = |x: f32, y: f32| if glass.is_empty() { BLACK } else { glass[((turn(x, y).0 - first).max(0.0) as usize).min(glass.len() - 1)] };
         // The panel's own border is left out: the outline draws it, and past the panel it would be
         // stretched to a bright strip.
-        let line = scale.ceil() as i32 + 1;
+        let line_wide = scale.ceil() as i32 + 1;
         let fill = |x: f32, y: f32| match panel {
             Some((shot, seen)) if seen > 0.0 => {
-                let px = (x.floor() as i32 - shot.at.0).clamp(line, shot.w - 1 - line);
-                let py = (y.floor() as i32 - shot.at.1 + rise).clamp(line, shot.h - 1 - line);
+                let px = (x.floor() as i32 - shot.at.0).clamp(line_wide, shot.w - 1 - line_wide);
+                let py = (y.floor() as i32 - shot.at.1 + rise).clamp(line_wide, shot.h - 1 - line_wide);
                 blend(if seen < 1.0 { base(x, y) } else { BLACK }, shot.pixels[(py * shot.w + px) as usize], (seen * 256.0) as u32)
             }
             _ => base(x, y),
         };
-        let (a, (x0, y0)) = (self.area, self.from);
-        self.each([x0 + a.x, y0 + a.y, x0 + a.x + a.w, y0 + a.y + a.h].map(|v| v as f32), |p, x, y| {
+        let rim = |p: &mut u32, x: f32, y: f32| {
             let (along, away) = turn(x, y);
-            if shape.deep_inside(along, away) {
-                *p = fill(x, y) | 0xff00_0000;
-                return;
-            }
             let out = shape.outside(along, away);
             let solid = (0.5 - out).clamp(0.0, 1.0);
             let shadow = if solid < 1.0 && shade > 0.0 {
                 let (along, away) = turn(x, y - drop);
-                shade * (1.0 - shape.outside(along, away).max(0.0) / reach).max(0.0).powi(3)
+                shade * cube((1.0 - shape.outside(along, away).max(0.0) / reach).max(0.0))
             } else {
                 0.0
             };
@@ -626,7 +659,34 @@ impl Pen<'_> {
             }
             let all = solid + shadow * (1.0 - solid);
             *p = pack(rgb(c).map(|v| v * solid)) | ((all * 255.0).round() as u32) << 24;
-        });
+        };
+        // Most of it is far from the rim, where it's only copied.
+        let (a, (x0, y0)) = (self.area, self.from);
+        for (row, line) in self.pixels.chunks_mut(self.wide as usize).enumerate() {
+            let y = (y0 + a.y + row as i32) as f32 + 0.5;
+            let line = &mut line[a.x as usize..(a.x + a.w) as usize];
+            let left = x0 + a.x;
+            let (from, to) = shape.deep(edge, y);
+            let (from, to) = ((from - left).clamp(0, a.w), (to - left).clamp(0, a.w));
+            let middle = |i: i32| (left + i) as f32 + 0.5;
+            for i in (0..from).chain(to.max(from)..a.w) {
+                rim(&mut line[i as usize], middle(i), y);
+            }
+            let inside = line[from as usize..to.max(from) as usize].iter_mut().zip(from..);
+            match panel {
+                Some((shot, seen)) if seen > 0.0 => {
+                    let at = (y.floor() as i32 - shot.at.1 + rise).clamp(line_wide, shot.h - 1 - line_wide);
+                    let (shown, t) = (&shot.pixels[(at * shot.w) as usize..][..shot.w as usize], (seen * 256.0) as u32);
+                    // (Glass changes only along the edge.)
+                    let same = (edge != Edge::Top || glass.is_empty()).then(|| base(middle(from), y));
+                    for (p, i) in inside {
+                        let color = shown[(left + i - shot.at.0).clamp(line_wide, shot.w - 1 - line_wide) as usize];
+                        *p = if t >= 256 { color } else { blend(same.unwrap_or_else(|| base(middle(i), y)), color, t) } | 0xff00_0000;
+                    }
+                }
+                _ => inside.for_each(|(p, i)| *p = base(middle(i), y) | 0xff00_0000),
+            }
+        }
     }
 
     /// A line with round ends.
@@ -662,13 +722,18 @@ impl Pen<'_> {
         let round = round.min(half);
         let outside = |x: f32, y: f32| {
             let (dx, dy) = ((x - left - half).abs() - half + round, (y - top - half).abs() - half + round);
-            length(dx.max(0.0), dy.max(0.0)) + dx.max(dy).min(0.0) - round
+            // (Only its corners need a root.)
+            (if dx > 0.0 && dy > 0.0 { length(dx, dy) } else { dx.max(dy).max(0.0) }) + dx.max(dy).min(0.0) - round
         };
         if shade > 0.0 {
             let (reach, drop) = (size * 0.135, size * 0.03);
             self.over([left - reach, top - reach, left + size + reach, top + size + reach + drop], 0, |x, y| {
+                // (Not where the cover itself will be.)
+                if a >= 1.0 && outside(x, y) < -1.0 {
+                    return 0.0;
+                }
                 let d = outside(x, y - drop) / reach;
-                if d < 1.0 { 0.45 * a * shade * (1.0 - d.max(0.0)).powi(3) } else { 0.0 }
+                if d < 1.0 { 0.45 * a * shade * cube(1.0 - d.max(0.0)) } else { 0.0 }
             });
         }
         // The smallest that's large enough.
@@ -680,7 +745,8 @@ impl Pen<'_> {
             if solid > 0.0 {
                 // A hint of an outline, for covers that are black themselves.
                 let rim = (1.0 + out).clamp(0.0, 1.0) * 0.1 * (1.0 - shade);
-                lay(p, mix(pic.between((x - left) * step - 0.5, (y - top) * step - 0.5), WHITE, rim), solid);
+                let color = pic.between((x - left) * step - 0.5, (y - top) * step - 0.5);
+                lay(p, if rim > 0.0 { mix(color, WHITE, rim) } else { color }, solid);
             }
         });
     }
@@ -855,6 +921,12 @@ mod tests {
                     let (along, away) = match edge { Edge::Top => (x, y), Edge::Left => (y, x), Edge::Right => (y, -x) };
                     let out = shape.outside(along, away);
                     assert!(!shape.deep_inside(along, away) || out < -1.4, "{along} {away} {out}");
+                    let ((x, y), (from, to)) = match edge {
+                        Edge::Top => ((along, away), shape.deep(edge, away)),
+                        Edge::Left => ((away, along), shape.deep(edge, along)),
+                        Edge::Right => ((-away, along), shape.deep(edge, along)),
+                    };
+                    assert_eq!(shape.deep_inside(along, away), (from..to).contains(&(x.floor() as i32)), "{x} {y} {from} {to}");
                     assert!(out > -0.6 || p >> 24 == 255);
                     assert!(out < 0.6 || edge != Edge::Left || *p == 0);
                 }

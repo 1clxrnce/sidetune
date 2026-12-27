@@ -31,6 +31,9 @@ const CELL: f32 = 4.0;
 const BRIGHTEST: f32 = 88.0;
 /// How much of the glass's colour comes from the album while a song is on.
 const STAIN: f32 = 0.78;
+/// How bright that is in front of something black. A theme should look like itself there too.
+pub const ALBUM: f32 = 0.65;
+pub const THEME: f32 = 1.1;
 
 /// How much of what's behind it the glass lets through.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -73,19 +76,23 @@ struct Ask {
     screen: Rc,
     scale: f32,
     how: Strength,
-    /// The colours of the album that's playing.
-    wash: Option<Wash>,
+    /// The colours of the album that's playing, or of the theme, and how bright they are in
+    /// front of something black.
+    wash: Option<(Wash, f32)>,
 }
 
 /// The album's colours in the glass, and how much of them there is.
 struct Stain {
     wash: Wash,
     much: f32,
+    least: f32,
 }
 
 impl Stain {
     /// Goes a part of the way to other colours, or to none. True when it's there.
-    fn toward(&mut self, to: Option<&Wash>, part: f32) -> bool {
+    fn toward(&mut self, to: Option<(Wash, f32)>, part: f32) -> bool {
+        self.least += to.map_or(0.0, |to| to.1 - self.least) * part;
+        let to = to.as_ref().map(|to| &to.0);
         let much = to.map_or(0.0, |_| 1.0);
         // (Out of nothing, only the amount changes.)
         let far = to.map_or(0.0, |to| self.wash.toward(to, if self.much == 0.0 { 1.0 } else { part }));
@@ -97,7 +104,7 @@ impl Stain {
 
     /// What's behind the panel, `c`, with them on it: a light place stays lighter than a dark one.
     fn on(&self, c: [f32; 3], x: f32, y: f32) -> [f32; 3] {
-        let (wash, light) = (self.wash.at(x, y), 0.65 + 0.6 * luma(c) / 255.0);
+        let (wash, light) = (self.wash.at(x, y), self.least + (1.25 - self.least) * luma(c) / 255.0);
         std::array::from_fn(|k| c[k] + (wash[k] * light - c[k]) * STAIN * self.much)
     }
 }
@@ -131,7 +138,7 @@ impl Glass {
         let done = Arc::<(Mutex<Done>, Condvar)>::default();
         let (windows, answer) = (windows.map(|w| w.0 as isize), done.clone());
         _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
-            Watcher { windows, out: false, ring: None, spot: Rc::default(), now: None, aim: None, fading: false, looks: 0, stain: Stain { wash: Wash::NONE, much: 0.0 } }.work(get, |no, sheet, lively| {
+            Watcher { windows, out: false, ring: None, spot: Rc::default(), now: None, aim: None, fading: false, looks: 0, stain: Stain { wash: Wash::NONE, much: 0.0, least: ALBUM } }.work(get, |no, sheet, lively| {
                 let mut d = answer.0.lock().unwrap();
                 d.no = no;
                 if sheet.is_some() {
@@ -145,7 +152,7 @@ impl Glass {
         Glass { asks, no: 0, done }
     }
 
-    pub fn ask(&mut self, why: Why, spot: Rc, screen: Rc, scale: f32, how: Strength, wash: Option<Wash>) {
+    pub fn ask(&mut self, why: Why, spot: Rc, screen: Rc, scale: f32, how: Strength, wash: Option<(Wash, f32)>) {
         self.no += 1;
         _ = self.asks.send(Ask { no: self.no, why, spot, screen, scale, how, wash });
     }
@@ -233,7 +240,7 @@ impl Watcher {
         if still && let (Some(now), Some(aim)) = (&mut self.now, &self.aim) {
             self.looks += 1;
             // Step by step, so that it doesn't jump.
-            let stained = self.stain.toward(ask.wash.as_ref(), 0.3);
+            let stained = self.stain.toward(ask.wash, 0.3);
             if self.fading || !stained {
                 self.fading = apart(&now.cells, &aim.cells) > 2.0;
                 let part = if self.fading { 0.4 } else { 1.0 };
@@ -266,7 +273,7 @@ impl Watcher {
         }
         let mut map = copy(area, ask.spot, ask.scale)?;
         map.blur(ask.how.blur());
-        self.stain.toward(ask.wash.as_ref(), 1.0);
+        self.stain.toward(ask.wash, 1.0);
         let sheet = map.sheet(ask, &self.stain);
         (self.spot, self.ring, self.fading) = (ask.spot, None, false);
         (self.now, self.aim) = (Some(map.clone()), Some(map));
@@ -463,10 +470,10 @@ mod tests {
     use super::*;
     use crate::draw::{Picture, contrast, hint, over};
 
-    const PLAIN: Stain = Stain { wash: Wash::NONE, much: 0.0 };
+    const PLAIN: Stain = Stain { wash: Wash::NONE, much: 0.0, least: ALBUM };
 
     fn album(color: u32) -> Stain {
-        Stain { wash: Wash::new(&Picture { size: 40, pixels: vec![color; 1600] }, 0.7), much: 1.0 }
+        Stain { wash: Wash::new(&Picture { size: 40, pixels: vec![color; 1600] }, 0.7), much: 1.0, least: ALBUM }
     }
 
     const SPOT: Rc = Rc { x: 10, y: 100, w: 300, h: 430 };
@@ -480,7 +487,8 @@ mod tests {
     #[test]
     fn text_stays_readable_on_any_glass() {
         let screens: [&dyn Fn(i32, i32) -> u32; 9] = [&|_, _| 0xffffff, &|_, _| 0, &|_, _| 0xffff00, &|_, _| 0x00ff00, &|_, _| 0xff0000, &|_, _| 0x0000ff, &|_, _| 0x00ffff, &|x, _| if x < 160 { 0xffffff } else { 0 }, &|_, y| if y < 300 { 0x101010 } else { 0xffe0a0 }];
-        let albums = [PLAIN, album(0xffffff), album(0xffff00), album(0xff0000), album(0x0000ff)];
+        let theme = |color| Stain { wash: Wash::plain(color), much: 1.0, least: THEME };
+        let albums = [PLAIN, album(0xffffff), album(0xffff00), album(0xff0000), album(0x0000ff), theme(0xff8ec8), theme(0xffdc72), theme(0x8ae38c), theme(0xe6e6ec)];
         for (i, (screen, how)) in screens.iter().flat_map(|s| Strength::ALL.map(|h| (s, h))).enumerate() {
             let mut m = map(screen);
             m.blur(how.blur());
@@ -491,7 +499,7 @@ mod tests {
                 for b in (0..40).flat_map(|x| (0..60).map(move |y| (12 + x * 7, 12 + y * 7))).map(|(x, y)| look.back[y * 300 + x]) {
                     assert!(contrast(b, WHITE) > 5.5, "white on {b:06x}, screen {i}");
                     assert!(contrast(b, look.dim) > 4.0, "dim {:06x} on {b:06x}, screen {i}", look.dim);
-                    for accent in [0xff8a5c, 0xf7e7c9, 0xf1f1f5, 0x9cb8ff] {
+                    for accent in [0xff8a5c, 0xf7e7c9, 0xf1f1f5, 0x9cb8ff, 0xff8ec8, 0xff7a78, 0x8ca2ff] {
                         assert!(contrast(b, over(accent, bright)) > 3.0, "accent {accent:06x} on {b:06x}, screen {i}");
                     }
                 }
@@ -523,7 +531,7 @@ mod tests {
         // It gets there step by step, from one album to another and to none.
         let mut stain = PLAIN;
         for to in [Some(album(0xc02818).wash), Some(album(0x2030d0).wash), None] {
-            let steps = (1..100).find(|_| stain.toward(to.as_ref(), 0.3)).unwrap();
+            let steps = (1..100).find(|_| stain.toward(to.map(|t| (t, ALBUM)), 0.3)).unwrap();
             assert!((4..25).contains(&steps), "{steps}");
         }
         assert_eq!(stain.much, 0.0);

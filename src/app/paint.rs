@@ -81,6 +81,11 @@ impl App {
         self.icon(c, Hit::Home, "\u{e80f}", f.icon, if self.lately() { self.look.accent } else { dim });
         self.icon(c, Hit::Library, "\u{e8f1}", f.icon, if library { self.look.accent } else { dim });
         self.icon(c, Hit::More, "\u{e712}", f.icon, if self.on_options() { self.look.accent } else { dim });
+        if self.renewable() && !self.on_options() {
+            let r = self.place(Hit::More);
+            let d = self.px(7);
+            c.round(Rc { x: r.x + r.w - d, y: r.y + self.px(2), w: d, h: d }, d as f32 / 2.0, self.look.accent, 1.0);
+        }
         self.icon(c, Hit::Quit, "\u{e8bb}", f.icon_small, dim);
         if let Some((title, more)) = self.title() {
             self.icon(c, Hit::Back, "\u{e72b}", f.icon_small, dim);
@@ -557,6 +562,8 @@ impl App {
         let offer = match toast.offer {
             Some(Offer::ShowQueue) => "Show",
             Some(Offer::Undo(_)) => "Undo",
+            Some(Offer::Update) => "Update",
+            Some(Offer::Download) => "Open",
             None => "",
         };
         let end = if offer.is_empty() { self.px(12) } else { self.px(60) };

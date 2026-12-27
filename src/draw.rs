@@ -28,7 +28,7 @@ pub fn hint(field: u32) -> u32 {
 pub const WARN: u32 = 0xffbcb4;
 
 /// The accent while no cover is there to take one from.
-const CREAM: u32 = 0xf7e7c9;
+pub const CREAM: u32 = 0xf7e7c9;
 
 /// An edge of the screen the panel can live at.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -130,8 +130,10 @@ impl Picture {
         let (x, y) = (x.clamp(0.0, last as f32), y.clamp(0.0, last as f32));
         let (left, top) = (x as i32, y as i32);
         let at = |x: i32, y: i32| self.pixels[(y.min(last) * self.size + x.min(last)) as usize];
-        let across = |y: i32| mix(at(left, y), at(left + 1, y), x - left as f32);
-        mix(across(top), across(top + 1), y - top as f32)
+        let part = |v: f32, whole: i32| ((v - whole as f32) * 256.0 + 0.5) as u32;
+        let (over, down) = (part(x, left), part(y, top));
+        let across = |y: i32| blend(at(left, y), at(left + 1, y), over);
+        if down == 0 { across(top) } else { blend(across(top), across(top + 1), down) }
     }
 }
 
@@ -167,6 +169,35 @@ pub fn contrast(a: u32, b: u32) -> f32 {
         0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
     };
     light(a).max(light(b)) / light(a).min(light(b))
+}
+
+/// Works on a large picture `wide` pixels wide, a few rows at a time on every core. `work` gets
+/// the number of its first row. Small ones aren't worth the trouble.
+pub fn in_rows(pixels: &mut [u32], wide: usize, work: impl Fn(usize, &mut [u32]) + Sync) {
+    static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let cores = if pixels.len() < 60_000 { 1 } else { *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(6))) };
+    let each = pixels.len().div_ceil(wide.max(1)).div_ceil(cores).max(1);
+    if cores == 1 {
+        return work(0, pixels);
+    }
+    std::thread::scope(|s| {
+        let mut parts = pixels.chunks_mut(each * wide).enumerate();
+        // (This one does the first part.)
+        let first = parts.next();
+        for (i, part) in parts {
+            let work = &work;
+            s.spawn(move || work(i * each, part));
+        }
+        if let Some((_, part)) = first {
+            work(0, part);
+        }
+    });
+}
+
+/// Between two colours, quickly. `t` goes to 256.
+pub fn blend(a: u32, b: u32, t: u32) -> u32 {
+    let part = |m: u32| (((a & m) * (256 - t) + (b & m) * t) >> 8) & m;
+    part(0xff00ff) | part(0x00ff00)
 }
 
 /// An accent, made lighter if it would get lost on `behind`.
@@ -223,6 +254,22 @@ pub fn stronger(c: [f32; 3], by: f32) -> [f32; 3] {
     c.map(|v| (grey + (v - grey) * by).clamp(0.0, 255.0))
 }
 
+/// Hue (0 to 360), strength and brightness (0 to 1) of a colour, and back.
+pub fn to_hsv(c: u32) -> [f32; 3] {
+    let [r, g, b] = rgb(c).map(|v| v / 255.0);
+    let (hi, range) = (r.max(g).max(b), r.max(g).max(b) - r.min(g).min(b));
+    let hue = if range == 0.0 { 0.0 } else if hi == r { ((g - b) / range).rem_euclid(6.0) } else if hi == g { (b - r) / range + 2.0 } else { (r - g) / range + 4.0 };
+    [hue * 60.0, if hi == 0.0 { 0.0 } else { range / hi }, hi]
+}
+
+pub fn hsv([hue, strength, bright]: [f32; 3]) -> u32 {
+    let part = |n: f32| {
+        let k = (n + hue / 60.0).rem_euclid(6.0);
+        (255.0 * bright * (1.0 - strength * k.min(4.0 - k).clamp(0.0, 1.0))).round()
+    };
+    pack([part(5.0), part(3.0), part(1.0)])
+}
+
 const ACROSS: usize = 6;
 const DOWN: usize = 8;
 
@@ -242,6 +289,18 @@ impl Wash {
             std::array::from_fn(|i| {
                 let c = cover.colour(part(i, ACROSS, shape), part(j, DOWN, 1.0));
                 stronger(std::array::from_fn(|k| c[k] + (all[k] - c[k]) * 0.2), 1.4)
+            })
+        }))
+    }
+
+    /// From only one colour: with its nearest neighbours around it, and darker further down, so that it
+    /// doesn't look flat.
+    pub fn plain(color: u32) -> Wash {
+        let [hue, strength, _] = to_hsv(color);
+        Wash(std::array::from_fn(|j| {
+            std::array::from_fn(|i| {
+                let (x, y) = (i as f32 / (ACROSS - 1) as f32, j as f32 / (DOWN - 1) as f32);
+                rgb(hsv([hue + 6.0 * (0.5 - x) + 8.0 * (0.5 - y), (strength * 1.6).min(0.9), 1.0 - 0.1 * x]))
             })
         }))
     }
@@ -270,7 +329,7 @@ impl Wash {
     }
 }
 
-/// The panel's colours. They come from the album cover: a blurred, darkened copy of it is
+/// The panel's colours. They come from the album cover (or a theme): a blurred, darkened copy of it is
 /// the background (unless that's glass), and its strongest colour marks what's active.
 pub struct Look {
     pub back: Vec<u32>,
@@ -284,19 +343,29 @@ pub struct Look {
 }
 
 impl Look {
-    pub fn new(cover: Option<&Picture>, w: i32, h: i32) -> Look {
-        /// White text has to stay readable, so it never gets brighter than this.
-        const BRIGHTEST: f32 = 82.0;
-        let wash = cover.map(|p| Wash::new(p, w as f32 / h as f32));
+    /// From the patches of a cover, and the accent that goes with them.
+    pub fn new(from: Option<(Wash, u32)>, w: i32, h: i32) -> Look {
+        Look::make(from, 82.0, 0.8, w, h)
+    }
+
+    /// From one colour. It's lighter than a cover would be, or pink would be a dark red.
+    pub fn plain(color: u32, w: i32, h: i32) -> Look {
+        Look::make(Some((Wash::plain(color), color)), 140.0, 0.9, w, h)
+    }
+
+    /// White text has to stay readable, so it never gets brighter than `brightest`, or than what's
+    /// the most for any colour. Dimmer text is `dim` of the way to white.
+    fn make(from: Option<(Wash, u32)>, brightest: f32, dim: f32, w: i32, h: i32) -> Look {
+        const MOST: f32 = 96.0;
         let mut cells = [[[0f32; 3]; ACROSS]; DOWN];
         for (j, row) in cells.iter_mut().enumerate() {
             for (i, cell) in row.iter_mut().enumerate() {
                 let (x, y) = ((i as f32 + 0.5) / ACROSS as f32, (j as f32 + 0.5) / DOWN as f32);
-                *cell = match &wash {
-                    Some(wash) => {
+                *cell = match &from {
+                    Some((wash, _)) => {
                         let c = wash.0[j][i];
                         let bright = seen(c).max(1.0);
-                        let scale = BRIGHTEST * (1.0 - (-bright / BRIGHTEST).exp()) / bright * (1.0 - 0.35 * y);
+                        let scale = (brightest * (1.0 - (-bright / brightest).exp())).min(MOST) / bright * (1.0 - 0.35 * y);
                         std::array::from_fn(|k| [7.0, 7.0, 9.0][k] + c[k] * scale)
                     }
                     None => {
@@ -314,7 +383,7 @@ impl Look {
         let behind = |y: f32| back[((h as f32 * y) as i32 * w + w / 2) as usize];
         let card = mix(mix(behind(0.5), 0x15151b, 0.4), WHITE, 0.1);
         let bright = cells.as_flattened().iter().map(|&c| pack(c)).chain([card]).max_by(|a, b| seen(rgb(*a)).total_cmp(&seen(rgb(*b)))).unwrap();
-        Look { accent: cover.map_or(CREAM, |p| over(accent(p), bright)), field: field(behind(0.07)), card, dim: mix(behind(0.5), WHITE, 0.8), edge: mix(behind(0.5), WHITE, 0.25), back }
+        Look { accent: from.map_or(CREAM, |f| over(f.1, bright)), field: field(behind(0.07)), card, dim: mix(behind(0.5), WHITE, dim), edge: mix(behind(0.5), WHITE, 0.25), back }
     }
 }
 
@@ -392,8 +461,14 @@ impl Canvas {
         });
     }
 
+    /// A rounded rectangle whose colour changes from left (0) to right (1).
+    pub fn each_across(&mut self, r: Rc, radius: f32, color: impl Fn(f32) -> u32) {
+        let far = rounded(r, radius);
+        let line: Vec<u32> = (0..r.w).map(|x| color((x as f32 + 0.5) / r.w as f32)).collect();
+        self.each(r, |p, x, y| *p = mix(*p, line[x as usize], (0.5 - far(x, y)).clamp(0.0, 1.0)));
+    }
+
     /// A line around a rounded rectangle, `thick` wide and inside it.
-    #[cfg(windows)]
     pub fn ring(&mut self, r: Rc, radius: f32, thick: f32, color: u32) {
         let far = rounded(r, radius);
         self.each(r, |p, x, y| {
@@ -513,19 +588,28 @@ fn polygon(p: (f32, f32), v: &[(f32, f32)]) -> f32 {
 /// as it did, so whatever else is there only adds its own colours. For a Mac, which blurs what's
 /// behind a window itself.
 #[cfg(any(test, target_os = "macos"))]
-pub fn see_through(pixels: &mut [u32], back: impl Fn(usize) -> Option<u32>, much: f32, under: u32) {
-    for (i, p) in pixels.iter_mut().enumerate() {
-        let Some(back) = back(i) else {
-            *p |= 0xff << 24;
-            continue;
-        };
-        let (c, b, u) = (rgb(*p), rgb(back), rgb(under));
+pub fn see_through(pixels: &mut [u32], back: impl Fn(usize) -> Option<u32> + Sync, much: f32, under: u32) {
+    // (What's the same as the background, which is most of it, is always as solid.)
+    let plain = (255.0 * (1.0 - much)).round();
+    let less = rgb(under).map(|u| (1.0 - plain / 255.0) * u);
+    in_rows(pixels, 1, |first, part| part.iter_mut().zip(first..).for_each(|(p, i)| *p = seen_through(*p, back(i), much, under, plain, less)));
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn seen_through(p: u32, back: Option<u32>, much: f32, under: u32, plain: f32, less: [f32; 3]) -> u32 {
+    let Some(back) = back else { return p | 0xff << 24 };
+    let c = rgb(p);
+    let (solid, c): (f32, [f32; 3]) = if p & 0xffffff == back & 0xffffff {
+        (plain, std::array::from_fn(|k| c[k] - less[k]))
+    } else {
+        let (b, u) = (rgb(back), rgb(under));
         let far = (0..3).map(|k| (c[k] - b[k]).abs()).fold(0.0, f32::max);
         let clear = much * (1.0 - ((far - 12.0) / 90.0).clamp(0.0, 1.0));
         let solid = (255.0 * (1.0 - clear)).round();
-        let c: [u32; 3] = std::array::from_fn(|k| (c[k] - (1.0 - solid / 255.0) * u[k]).round().clamp(0.0, solid) as u32);
-        *p = (solid as u32) << 24 | c[0] << 16 | c[1] << 8 | c[2];
-    }
+        (solid, std::array::from_fn(|k| c[k] - (1.0 - solid / 255.0) * u[k]))
+    };
+    let c = c.map(|v| (v + 0.5).clamp(0.0, solid) as u32);
+    (solid as u32) << 24 | c[0] << 16 | c[1] << 8 | c[2]
 }
 
 #[cfg(test)]
@@ -555,7 +639,8 @@ mod tests {
     #[test]
     fn text_stays_readable_on_any_cover() {
         for color in [0xffffff, 0xffff00, 0x00ff00, 0x00ffff, 0xff0000, 0x0000ff, 0xff00ff, 0x000000, 0x808080, 0xffc0cb] {
-            let look = Look::new(Some(&plain(color)), 300, 430);
+            let cover = plain(color);
+            let look = Look::new(Some((Wash::new(&cover, 300.0 / 430.0), accent(&cover))), 300, 430);
             assert_eq!(look.back.len(), 300 * 430);
             for &b in look.back.iter().step_by(997) {
                 assert!(contrast(b, WHITE) > 5.5, "white on {b:06x} from {color:06x}");
@@ -568,6 +653,14 @@ mod tests {
                 assert!(contrast(look.card, text) > 4.5, "{text:06x} on the card {:06x} from {color:06x}", look.card);
             }
         }
+    }
+
+    #[test]
+    fn colors_come_back_from_their_hue() {
+        for c in [0xff0000, 0x00ff00, 0x0000ff, 0xffff00, 0xff8ec8, 0x123456, 0x808080, 0, 0xffffff] {
+            assert_eq!(hsv(to_hsv(c)), c, "{c:06x}");
+        }
+        assert_eq!(to_hsv(0x00ff00), [120.0, 1.0, 1.0]);
     }
 
     #[test]

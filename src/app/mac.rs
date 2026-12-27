@@ -12,7 +12,7 @@ use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_cl
 use objc2_app_kit::*;
 use objc2_core_graphics::CGColor;
 use objc2_foundation::*;
-use objc2_quartz_core::{CALayer, kCACornerCurveContinuous};
+use objc2_quartz_core::{CADisplayLink, CALayer, kCACornerCurveContinuous};
 
 use super::*;
 use crate::mac::{self, EDIT, PANEL, TAB, carbon};
@@ -49,11 +49,37 @@ fn show() {
     let was = MOVING.replace(busy);
     unsafe {
         if busy && !was {
-            SetTimer(None, FRAMES, 16, None);
+            // As often as the screen shows something new. The timer goes on if that ever stops,
+            // such as when the screen is unplugged.
+            let link = link();
+            SetTimer(None, FRAMES, if link.is_some() { 100 } else { 16 }, None);
+            LINK.set(link);
         } else if was && !busy {
             _ = KillTimer(None, FRAMES);
+            if let Some(link) = LINK.take() {
+                link.invalidate();
+            }
         }
     }
+}
+
+/// Calls the helper before every frame of the screen that the notch is on. (Since macOS 14.)
+fn link() -> Option<Retained<CADisplayLink>> {
+    let mtm = MainThreadMarker::new()?;
+    let screen = mac::windows(|w| w.tab.screen().or_else(|| w.panel.screen())).flatten().or_else(|| NSScreen::mainScreen(mtm))?;
+    if !screen.respondsToSelector(sel!(displayLinkWithTarget:selector:)) {
+        return None;
+    }
+    HELPER.with(|h| {
+        let helper: &AnyObject = h.get()?.as_ref();
+        // SAFETY: the helper has this method, and it takes the link.
+        unsafe {
+            let link = screen.displayLinkWithTarget_selector(helper, sel!(frame:));
+            // (Also while a menu is open.)
+            link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
+            Some(link)
+        }
+    })
 }
 
 thread_local! {
@@ -62,6 +88,7 @@ thread_local! {
     /// Where the search box is on the panel.
     static TYPING_AT: Cell<Rc> = const { Cell::new(Rc { x: 0, y: 0, w: 0, h: 0 }) };
     static MOVING: Cell<bool> = const { Cell::new(false) };
+    static LINK: Cell<Option<Retained<CADisplayLink>>> = const { Cell::new(None) };
     static HELPER: OnceCell<Retained<Helper>> = const { OnceCell::new() };
 }
 
@@ -187,14 +214,15 @@ pub(super) fn paint_now(app: &App) {
     app.paint_on(&mut c, false);
     let glass = app.glass.is_some() && app.look.back.len() == (w * h) as usize;
     if glass {
-        // While a song is on, most of the colour comes from its cover. (With more than this, small
+        // Most of the colour comes from the song's cover, or the theme. (With more than this, small
         // text is hard to read in front of a white window.)
-        let song = app.song().is_some() && app.art.is_some();
+        let song = app.theme.is_some() || app.song().is_some() && app.art.is_some();
         let much = if song { [0.42, 0.32, 0.22] } else { [0.62, 0.5, 0.36] }[app.strength as usize];
         // (The cover itself is no glass, not even where it's dark.)
         let cover = app.on_song().then(|| (app.art_place(), draw::rounded(app.art_place(), app.px(14) as f32)));
         let solid = |i: i32| cover.as_ref().is_some_and(|(r, out)| r.has(i % w, i / w) && out(i % w - r.x, i / w - r.y) < 0.0);
-        draw::see_through(c.pixels(), |i| (!solid(i as i32)).then(|| app.look.back[i]), much, mac::DARK);
+        let back = &app.look.back;
+        draw::see_through(c.pixels(), |i| (!solid(i as i32)).then(|| back[i]), much, mac::DARK);
     }
     mac::glaze(glass);
     c.show(glass);
@@ -206,6 +234,11 @@ pub(super) fn notch_glass(color: Option<u32>) {
 
 pub(super) fn full_screen(monitor: HMONITOR) -> bool {
     mac::covered(monitor)
+}
+
+/// Opens a page in the browser.
+pub(super) fn browse(link: &str) {
+    _ = std::process::Command::new("/usr/bin/open").arg(link).spawn();
 }
 
 /// Ends the app, once it's done with what it does now.
@@ -557,6 +590,16 @@ define_class!(
     #[thread_kind = MainThreadOnly]
     pub(super) struct Helper;
 
+    impl Helper {
+        #[unsafe(method(frame:))]
+        fn frame(&self, _: &CADisplayLink) {
+            // (One may still come after the last.)
+            if MOVING.get() {
+                ring(FRAMES);
+            }
+        }
+    }
+
     unsafe impl NSObjectProtocol for Helper {}
 
     unsafe impl NSControlTextEditingDelegate for Helper {
@@ -614,6 +657,7 @@ define_class!(
             });
             // Here rather than when the thread ends: the sound system needs the thread alive.
             APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.take()));
+            crate::update::closed();
         }
 
         #[unsafe(method(applicationDidChangeScreenParameters:))]
