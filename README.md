@@ -178,7 +178,8 @@ a second.
 Windows 11 keeps new icons behind the ^ beside the clock. To see SideTune's all the time,
 drag it from there to the taskbar.
 
-At the top, the notch lies over the title bars of other windows. If it's in the way there,
+At the top, the notch lies over the title bars of other windows, and on a Mac over the menu bar. If
+a MacBook has its camera there, the notch goes around it. If it's in the way there,
 drag the player along the edge, and the notch goes with it. Or click ⋯, then Notch, and choose
 size S, Little, or Off. Without a notch, the icon beside the clock and Ctrl+Alt+M open the player.
 

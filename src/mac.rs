@@ -237,12 +237,30 @@ pub unsafe fn GetMonitorInfoW(monitor: HMONITOR, info: &mut MONITORINFO) -> BOOL
     BOOL(screen.is_some())
 }
 
+/// How high the camera is that's in the upper edge of a MacBook's screen.
+fn camera(screen: &NSScreen) -> f64 {
+    if screen.respondsToSelector(sel!(safeAreaInsets)) { screen.safeAreaInsets().top } else { 0.0 }
+}
+
+/// Where this screen begins, above its menu bar, and its camera, if that's in the way there.
+pub fn crown(monitor: HMONITOR) -> Option<(i32, Option<crate::draw::Rc>)> {
+    let screen = NSScreen::screens(main_thread()).iter().find(|s| number(s) == monitor)?;
+    let (d, all, high) = (density(), from_apple(screen.frame()), camera(&screen));
+    let camera = (high > 0.0).then(|| {
+        // (There's a part of the menu bar on both sides of it.)
+        let side = |r: NSRect| (r.size.width * d).round() as i32;
+        let (left, right) = (all.left + side(screen.auxiliaryTopLeftArea()), all.right - side(screen.auxiliaryTopRightArea()));
+        crate::draw::Rc { x: left, y: all.top, w: right - left, h: (high * d).ceil() as i32 }
+    });
+    Some((all.top, camera))
+}
+
 /// The app in front fills this screen. (That's how a Mac shows videos, for example.)
 pub fn covered(monitor: HMONITOR) -> bool {
     let Some(screen) = NSScreen::screens(main_thread()).iter().find(|s| number(s) == monitor) else { return false };
     let Some(front) = NSWorkspace::sharedWorkspace().frontmostApplication() else { return false };
     // Beside the camera of a MacBook it stays black.
-    let camera = if screen.respondsToSelector(sel!(safeAreaInsets)) { screen.safeAreaInsets().top } else { 0.0 };
+    let camera = camera(&screen);
     let (all, r) = (height(), screen.frame());
     let (left, top, right, low) = (r.origin.x, all - r.max().y, r.max().x, all - r.origin.y);
     let Some(list) = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, 0) else { return false };

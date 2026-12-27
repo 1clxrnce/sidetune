@@ -136,6 +136,11 @@ pub(super) fn paint_now(app: &App) {
 /// (Here the notch's glass is only its colours.)
 pub(super) fn notch_glass(_: Option<u32>) {}
 
+/// Where a screen begins at the top, and the camera that's in it there.
+pub(super) fn crown(_: HMONITOR, work: RECT) -> (i32, Option<Rc>) {
+    (work.top, None)
+}
+
 /// Something on this screen is full screen, such as a video or a game.
 pub(super) fn full_screen(monitor: HMONITOR) -> bool {
     unsafe {

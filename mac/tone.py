@@ -25,6 +25,13 @@ change(f"{src}/src/stream.rs", "    pub fn source(self: &Arc<Buf>, at: Duration)
         return Ok(Box::new(rodio::source::SineWave::new(440.0).amplify(0.1).take_duration(Duration::from_secs(200).saturating_sub(at))));
     }
 """)
+# A camera in the edge of the screen, for whoever asks for one. (The last versions didn't know it.)
+if "fn camera(screen: &NSScreen) -> f64 {\n" in open(f"{src}/src/mac.rs", encoding="utf-8", newline="").read().replace("\r\n", "\n"):
+    change(f"{src}/src/mac.rs", "fn camera(screen: &NSScreen) -> f64 {\n", """fn camera(screen: &NSScreen) -> f64 {
+    if let Some(high) = std::env::var("SIDETUNE_CAMERA").ok().and_then(|v| v.parse().ok()) {
+        return high;
+    }
+""")
 app = open(f"{src}/src/app.rs", encoding="utf-8", newline="").read().replace("\r\n", "\n")
 for was in ["            Event::AudioLost => self.audio_lost(),", "            Event::AudioLost => self.speakers_changed(),"]:
     if was in app:

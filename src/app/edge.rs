@@ -43,7 +43,7 @@ impl App {
     /// The notch at rest. Near a corner of the screen, what's too long for it goes to the other
     /// side.
     fn pose_of(&mut self, shown: Shown, swell: bool) -> Pose {
-        let pose = notch::pose(self.edge, self.scale(), shown, swell);
+        let pose = self.below_camera(notch::pose(self.edge, self.scale(), shown, swell));
         if self.edge != Edge::Top {
             return pose;
         }
@@ -53,11 +53,25 @@ impl App {
         pose.moved(past)
     }
 
+    /// If there's a camera in the edge of the screen, the notch goes around it, and shows what it
+    /// has to show below.
+    fn below_camera(&mut self, pose: Pose) -> Pose {
+        if self.edge != Edge::Top || pose.body[3] <= 0.0 {
+            return pose;
+        }
+        let work = self.work();
+        let Some(camera) = side::crown(self.monitor, work).1 else { return pose };
+        // (As if it were as wide as it ever gets, so that it doesn't go up and down.)
+        let (x, half) = (self.spots().middle.0, notch::words_room(self.edge, self.scale()) * 2 / 3);
+        if x + half > camera.x && x - half < camera.x + camera.w { pose.lowered(camera.h as f32) } else { pose }
+    }
+
     /// The notch as the panel. The cover flies between them if the panel shows it too.
     fn panel_pose(&mut self) -> Pose {
         let s = self.spots();
         let (x, y) = (self.xy.0 - s.middle.0, self.xy.1 - s.middle.1);
         let mut pose = notch::pose(self.edge, self.scale(), self.shown(), false);
+        pose = self.below_camera(pose);
         pose.body = [x, y, x + s.size.0, y + s.size.1].map(|v| v as f32);
         (pose.round, pose.ear) = (if self.rounded { self.px(CORNER) as f32 } else { 0.0 }, 0.0);
         pose.see = [0.0, 0.0, 0.0, 0.0, 100.0];

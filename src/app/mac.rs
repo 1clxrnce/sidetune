@@ -276,6 +276,11 @@ pub(super) fn notch_glass(color: Option<u32>) {
     mac::set_notch_back(color);
 }
 
+/// Where a screen begins at the top, which is above the menu bar, and the camera that's in it there.
+pub(super) fn crown(monitor: HMONITOR, work: RECT) -> (i32, Option<Rc>) {
+    mac::crown(monitor).unwrap_or((work.top, None))
+}
+
 pub(super) fn full_screen(monitor: HMONITOR) -> bool {
     mac::covered(monitor)
 }
@@ -793,7 +798,8 @@ fn sheet(mtm: MainThreadMarker, tab: bool, views: &[&NSView]) -> Retained<Sheet>
     let w: Retained<Sheet> = unsafe { msg_send![super(w), initWithContentRect: view.frame(), styleMask: how, backing: NSBackingStoreType::Buffered, defer: false] };
     w.setBecomesKeyOnlyIfNeeded(true);
     w.setHidesOnDeactivate(false);
-    w.setLevel(NSFloatingWindowLevel);
+    // (The notch lies on the menu bar.)
+    w.setLevel(if tab { NSStatusWindowLevel } else { NSFloatingWindowLevel });
     w.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle);
     w.setAnimationBehavior(NSWindowAnimationBehavior::None);
     w.setOpaque(false);

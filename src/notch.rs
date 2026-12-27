@@ -84,6 +84,15 @@ impl Pose {
         self
     }
 
+    /// The same at the top of the screen, but it goes on further down, with everything that's in it.
+    pub fn lowered(mut self, by: f32) -> Pose {
+        let ([.., low], [_, cover, ..], [_, bars], [_, from, _, to], [_, name]) = (&mut self.body, &mut self.cover, &mut self.bars, &mut self.line, &mut self.name);
+        for y in [low, cover, bars, from, to, name] {
+            *y += by;
+        }
+        self
+    }
+
     /// The whole of it on the screen, with room for what's around it. `shadow` says how large
     /// that is, if it has one.
     fn space(&self, edge: Edge, shadow: Option<f32>) -> Rc {
@@ -838,6 +847,17 @@ mod tests {
                 // On whole pixels, or it would be a blur.
                 assert!(p.body.iter().chain(&p.cover).chain(&p.name).all(|v| v.fract() == 0.0), "{what}: {p:?}");
             }
+        }
+    }
+
+    #[test]
+    fn stays_whole_below_a_camera() {
+        for (shown, scale) in all(Edge::Top, 1.25).map(|s| (s, 1.25)) {
+            let (p, low) = (pose(Edge::Top, scale, shown, false), pose(Edge::Top, scale, shown, false).lowered(40.0));
+            // It still begins at the edge, and everything in it is as far from its end as before.
+            assert_eq!((low.body[1], low.body[3]), (p.body[1], p.body[3] + 40.0));
+            assert!([low.cover[1] - p.cover[1], low.bars[1] - p.bars[1], low.line[1] - p.line[1], low.line[3] - p.line[3], low.name[1] - p.name[1]] == [40.0; 5]);
+            assert!((low.body[0], low.body[2], low.see) == (p.body[0], p.body[2], p.see));
         }
     }
 

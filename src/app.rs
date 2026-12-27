@@ -1184,7 +1184,7 @@ impl App {
             Edge::Right => ((work.right - w - gap, y), (work.right, y + h / 2)),
             Edge::Top => {
                 let x = self.left.min(work.right - w - gap).max(work.left + gap);
-                ((x, work.top + gap), (x + w / 2, work.top))
+                ((x, work.top + gap), (x + w / 2, side::crown(self.monitor, work).0))
             }
         };
         Spots { home, size: (w, h), middle }
@@ -1420,7 +1420,11 @@ impl App {
         let zone = Rc { x: self.xy.0, y: self.xy.1, w: s.size.0, h: s.size.1 }.grown(near);
         let zone = match self.edge {
             Edge::Left => Rc { x: zone.x - edge, w: zone.w + edge, ..zone },
-            Edge::Top => Rc { y: zone.y - edge, h: zone.h + edge, ..zone },
+            // (On a Mac there's the menu bar between the two.)
+            Edge::Top => {
+                let top = s.middle.1.min(zone.y - edge);
+                Rc { y: top, h: zone.y + zone.h - top, ..zone }
+            }
             Edge::Right => Rc { w: zone.w + edge, ..zone },
         };
         let typing = unsafe {

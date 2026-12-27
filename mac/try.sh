@@ -141,11 +141,13 @@ sound() {
 
 # What's sung, on the notch, while a song "plays" and the player is away.
 words() {
-  for edge in right top left; do
-    start words "edge=$edge
+  for edge in right top left camera; do
+    # (GitHub's Macs have no camera. This says that they do.)
+    export SIDETUNE_CAMERA=; at=$edge; [ $edge = camera ] && { SIDETUNE_CAMERA=32; at=top; }
+    start words "edge=$at
 notchlyrics=true"
     ./hand move p 150 160; ./hand click p 150 368; sleep 1; ./hand move s 400 700; sleep 4; shot 95-$edge; sleep 2.5; shot 96-$edge-later; ./hand windows
-    ./hand click n 0 0; sleep 1.5; ./hand move p 150 160; ./hand click p 150 368; sleep .5; ./hand move s 400 700; sleep 2; shot 97-$edge-paused
+    ./hand click n 0 0; sleep 2.5; shot 98-$edge-opened; ./hand move p 150 160; ./hand click p 150 368; sleep .5; ./hand move s 400 700; sleep 2; shot 97-$edge-paused
     end "words, $edge"; quit
   done
 }
