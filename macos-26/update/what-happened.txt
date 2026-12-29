@@ -5,6 +5,6 @@ before: 0.11.9
 layer 3 alpha 1 (714.0, 153.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
 mouse (864.0, 323.0) may post: true
-after: 0.16.0, opened again: 19330 -> 19967
+after: 0.18.0, opened again: 19804 -> 20656
 signature fine
 SideTune.app
