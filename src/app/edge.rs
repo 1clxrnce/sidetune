@@ -15,6 +15,11 @@ const BEAT: u32 = 30;
 /// How round Windows makes the corners of a window.
 pub(super) const CORNER: i32 = if cfg!(target_os = "macos") { 12 } else { 8 };
 
+/// For what's written on the notch, and for the words that are sung.
+pub(super) fn fonts(scale: f32) -> (Fonts, Fonts) {
+    (Fonts::plain(scale), Fonts::plain(scale * notch::WORDS))
+}
+
 impl App {
     /// How large everything about the notch is.
     pub(super) fn scale(&self) -> f32 {
@@ -440,7 +445,7 @@ impl App {
     /// Makes the notch larger or smaller.
     pub(super) fn resize(&mut self, size: f32) {
         self.size = size;
-        (self.notch_fonts, self.words_fonts) = (Fonts::new(self.scale()), Fonts::new(self.scale() * notch::WORDS));
+        (self.notch_fonts, self.words_fonts) = fonts(self.scale());
         self.make_blank();
         let [rest, card] = notch::cover_sizes(self.scale());
         if let Some(a) = &mut self.art {

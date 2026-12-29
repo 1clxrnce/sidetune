@@ -29,10 +29,19 @@ pub struct Fonts {
 
 impl Fonts {
     pub fn new(scale: f32) -> Fonts {
+        Self::made(scale, CLEARTYPE_QUALITY)
+    }
+
+    /// Without colour fringes, as on a Mac. For the notch.
+    pub fn plain(scale: f32) -> Fonts {
+        Self::made(scale, ANTIALIASED_QUALITY)
+    }
+
+    fn made(scale: f32, text: FONT_QUALITY) -> Fonts {
         // Windows 11's fonts, or what came before them.
         let make = |names: [(&str, i32); 2], size: f32| unsafe {
             // Colour fringes make text crisper, but not icons.
-            let quality = if names[0].0.ends_with("Icons") { ANTIALIASED_QUALITY } else { CLEARTYPE_QUALITY };
+            let quality = if names[0].0.ends_with("Icons") { ANTIALIASED_QUALITY } else { text };
             let dc = CreateCompatibleDC(None);
             let [first, second] = names.map(|(name, weight)| {
                 let f = CreateFontW(-(size * scale).round() as i32, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, quality, 0, PCWSTR(wide(name).as_ptr()));

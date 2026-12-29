@@ -48,6 +48,11 @@ impl Fonts {
             icon_big: make(Face::Icon, 30.0),
         }
     }
+
+    /// For the notch. (Here there are no colour fringes anyway.)
+    pub fn plain(scale: f32) -> Fonts {
+        Self::new(scale)
+    }
 }
 
 /// Apple's picture for one of the icons, which are named by their place in Windows' icon font.

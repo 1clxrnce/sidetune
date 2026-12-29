@@ -12,7 +12,11 @@ use crate::draw::{Canvas, Edge, Picture, Rc, WHITE, blend, in_rows, mix, pack, r
 use crate::glass::Shades;
 use crate::meter::BANDS;
 
-const BLACK: u32 = 0x0a0a0d;
+/// As black as the notch of a Mac, and as the screen's own border.
+const BLACK: u32 = 0;
+/// How bright its rim is, on black and on glass. Black has next to none: it's only there for
+/// windows that are black too.
+const RIMS: [f32; 2] = [0.07, 0.36];
 
 /// How large it can be: small, medium and large.
 pub const SIZES: [f32; 3] = [1.0, 1.25, 1.5];
@@ -155,7 +159,7 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
     // (At the top it's a little smaller, because there it lies over what other programs have there.)
     let (thin, thick, still, full) = match edge {
         Edge::Top => (px(12.0), small + 2.0 * px(3.0), px(52.0), px(62.0)),
-        _ => (px(14.0), small + 2.0 * px(5.0), px(60.0), px(76.0)),
+        _ => (px(14.0), small + 2.0 * px(5.0), px(50.0), px(60.0)),
     };
     let card = matches!(shown, Shown::Name(_)) && edge != Edge::Top;
     // The cover beside the words, and what's before and after them. At the sides the cover has the
@@ -209,7 +213,7 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
         Shown::Name(_) if card => {
             // The same from left to right at both sides of the screen.
             let left = if edge == Edge::Left { px(11.0) } else { px(9.0) - deep };
-            let cover = [left, -(large / 2.0).round(), large, px(8.0)];
+            let cover = [left, -(large / 2.0).round(), large, px(10.0)];
             let name = [left + large + px(10.0), -(height / 2.0).round()];
             let end = if edge == Edge::Left { deep - px(12.0) } else { -px(12.0) };
             (cover, [end - bars / 2.0, 0.0], [at(-half / 2.0, mid), at(half / 2.0, mid)], name)
@@ -222,11 +226,11 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
                 Edge::Left => (sung.0, 0.0),
                 Edge::Right => (-sung.1 - w, 0.0),
             };
-            let cover = square(pic, [x - px(8.0) - pic / 2.0, middle], px(if edge == Edge::Top { 5.0 } else { 7.0 }));
+            let cover = square(pic, [x - px(8.0) - pic / 2.0, middle], px(if edge == Edge::Top { 6.5 } else { 8.5 }));
             (cover, [x + w + px(if edge == Edge::Top { 12.0 } else { 11.0 }) + bars / 2.0, middle], [at(-half / 2.0, mid), at(half / 2.0, mid)], [x, (middle - h / 2.0).round()])
         }
         _ => {
-            let cover = square(small, at(pad - half + small / 2.0, mid), px(5.0));
+            let cover = square(small, at(pad - half + small / 2.0, mid), px(6.5));
             let bars_at = if edge == Edge::Top { at(half - gap - bars / 2.0, mid) } else { at(half - pad - small / 2.0, mid) };
             let line = [at(pad + small + gap - half, mid), at(half - gap - bars.max(small) - gap, mid)];
             let name = if edge == Edge::Top { [cover[0] + small + gap, ((deep - height) / 2.0).round()] } else { [cover[0], cover[1]] };
@@ -234,21 +238,22 @@ pub fn pose(edge: Edge, scale: f32, shown: Shown, swell: bool) -> Pose {
         }
     };
     let (round, ear) = match shown {
-        Shown::Idle | Shown::Still => (px(8.0), px(6.0)),
-        Shown::Little => (px(5.0), px(4.0)),
+        Shown::Idle | Shown::Still => (px(9.0), px(5.0)),
+        Shown::Little => (px(6.0), px(4.0)),
         Shown::Gone => (0.0, 0.0),
-        _ if card => (px(15.0), px(8.0)),
-        Shown::Words(..) => (px(if edge == Edge::Top { 10.0 } else { 14.0 }), px(6.0)),
-        _ => (px(13.0), px(7.0)),
+        _ if card => (px(20.0), px(7.0)),
+        Shown::Words(..) if edge != Edge::Top => (px(18.0), px(7.0)),
+        _ => (px(16.0), px(6.0)),
     };
     let see = match shown {
-        Shown::Idle | Shown::Still | Shown::Little => [0.0, 0.0, 100.0, 0.0, 0.0],
-        Shown::Gone => [0.0; 5],
-        Shown::Playing => [100.0, 100.0, 100.0, 0.0, 0.0],
+        Shown::Still | Shown::Little => [0.0, 0.0, 100.0, 0.0, 0.0],
+        // Without a song it's only the notch.
+        Shown::Idle | Shown::Gone => [0.0; 5],
+        // (Nothing between the two, as on a Mac.)
+        Shown::Playing => [100.0, 100.0, 0.0, 0.0, 0.0],
         Shown::Name(_) | Shown::Words(..) => [100.0, 100.0, 0.0, 100.0, 0.0],
     };
     let rest = match shown {
-        Shown::Idle => 36.0,
         Shown::Little => 27.0,
         _ => 19.0,
     };
@@ -504,7 +509,7 @@ impl View<'_> {
 
         let line = see(LINE);
         if line > 0.0 {
-            let ([x0, y0, x1, y1], thick) = (pose.line, (3.0 * scale).round());
+            let ([x0, y0, x1, y1], thick) = (pose.line, (2.4 * scale).round());
             // On whole pixels, so that it isn't a blur.
             let snap = |v: f32, w: f32| if w.abs() < 0.5 { (v - thick / 2.0).round() + thick / 2.0 } else { v };
             let (x0, x1, y0, y1) = (snap(x0, x1 - x0), snap(x1, x1 - x0), snap(y0, y1 - y0), snap(y1, y1 - y0));
@@ -550,6 +555,15 @@ fn length(x: f32, y: f32) -> f32 {
     (x * x + y * y).sqrt()
 }
 
+/// The same for corners as Apple draws them: they don't begin all at once, as those of a circle
+/// do (that's `soft` 0), but turn more and more.
+fn bend(x: f32, y: f32, soft: f32) -> f32 {
+    let (x, y) = (x * x, y * y);
+    let circle = (x + y).sqrt();
+    if soft > 0.0 { circle + ((x * x + y * y).sqrt().sqrt() - circle) * soft } else { circle }
+}
+const SOFT: f32 = 0.45;
+
 fn cube(v: f32) -> f32 {
     v * v * v
 }
@@ -563,6 +577,8 @@ struct Shape {
     round: f32,
     near_round: f32,
     ear: f32,
+    /// How soft its corners are. (The panel's are round, because Windows makes them.)
+    soft: f32,
 }
 
 impl Shape {
@@ -577,7 +593,7 @@ impl Shape {
         let round = pose.round.min(half).min((far - near) / 2.0).max(0.0);
         // While it's still at the edge nothing is round there. It gets round as it leaves, and
         // the curves beside it go before that.
-        Shape { middle: (from + to) / 2.0, half, near, far, round, near_round: round.min(near.abs()), ear: pose.ear.min(-near * 0.6).max(0.0) }
+        Shape { middle: (from + to) / 2.0, half, near, far, round, near_round: round.min(near.abs()), ear: pose.ear.min(-near * 0.6).max(0.0), soft: SOFT * (1.0 - pose.see[PANEL] / 100.0).clamp(0.0, 1.0) }
     }
 
     /// How far a place is outside (negative inside): `along` the edge, and `away` from it.
@@ -586,8 +602,8 @@ impl Shape {
         let deep = (self.near - away).max(away - self.far);
         let round = if away - self.near < self.far - away { self.near_round } else { self.round };
         let (a, b) = (side + round, deep + round);
-        let body = (if a > 0.0 && b > 0.0 { length(a, b) } else { a.max(b).max(0.0) }) + a.max(b).min(0.0) - round;
-        if side > -2.0 && side < self.ear && away < self.ear { body.min(self.ear - length(side - self.ear, away - self.ear)) } else { body }
+        let body = (if a > 0.0 && b > 0.0 { bend(a, b, self.soft) } else { a.max(b).max(0.0) }) + a.max(b).min(0.0) - round;
+        if self.ear > 0.0 && side > -2.0 && side < self.ear && away < self.ear { body.min(self.ear - bend(side - self.ear, away - self.ear, self.soft)) } else { body }
     }
 
     /// The part of a line of pixels (whose middle is at `y`) that's `deep_inside`, from the first
@@ -699,7 +715,7 @@ impl Pen<'_> {
             // A rim of light keeps it visible on dark windows. It fades towards the edge of the
             // screen, and becomes the panel's border.
             let rim = solid - (-0.5 - out).clamp(0.0, 1.0);
-            let light = if shades.is_some() { 0.36 } else { 0.17 } * (away / shape.far).clamp(0.0, 1.0) * (1.0 - seen);
+            let light = RIMS[shades.is_some() as usize] * (away / shape.far).clamp(0.0, 1.0) * (1.0 - seen);
             let mut c = mix(fill(x, y), WHITE, rim * light);
             if let Some((shot, seen)) = panel {
                 c = mix(c, shot.rim, rim * seen);
@@ -766,11 +782,11 @@ impl Pen<'_> {
     /// The album art, with the shadow it has on the panel (`shade` of it).
     fn cover(&mut self, [left, top, size, round]: [f32; 4], covers: &[&Picture], a: f32, shade: f32) {
         let half = size / 2.0;
-        let round = round.min(half);
+        let (round, soft) = (round.min(half), SOFT * (1.0 - shade));
         let outside = |x: f32, y: f32| {
             let (dx, dy) = ((x - left - half).abs() - half + round, (y - top - half).abs() - half + round);
             // (Only its corners need a root.)
-            (if dx > 0.0 && dy > 0.0 { length(dx, dy) } else { dx.max(dy).max(0.0) }) + dx.max(dy).min(0.0) - round
+            (if dx > 0.0 && dy > 0.0 { bend(dx, dy, soft) } else { dx.max(dy).max(0.0) }) + dx.max(dy).min(0.0) - round
         };
         if shade > 0.0 {
             let (reach, drop) = (size * 0.135, size * 0.03);
@@ -863,7 +879,7 @@ mod tests {
                     (NAME, [nx, ny, nx + name.0, ny + name.1]),
                 ];
                 let parts: Vec<_> = parts.into_iter().filter(|(part, _)| p.see[*part] > 0.0).collect();
-                assert!(!parts.is_empty(), "{what}");
+                assert!(!parts.is_empty() || shown == Shown::Idle, "{what}");
                 // Inside, with some room around it, and not past the edge of the screen.
                 let [mut l, mut t, mut r, b] = p.body;
                 match edge {

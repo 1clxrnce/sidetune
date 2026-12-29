@@ -2852,7 +2852,7 @@ impl App {
         let old = std::mem::replace(&mut self.dpi, dpi);
         self.fonts = Fonts::new(self.dpi as f32 / 96.0);
         self.cat = OnceCell::new();
-        (self.notch_fonts, self.words_fonts) = (Fonts::new(self.scale()), Fonts::new(self.scale() * notch::WORDS));
+        (self.notch_fonts, self.words_fonts) = edge::fonts(self.scale());
         self.art = None;
         self.set_look(self.plain_look());
         self.fetch_art();
@@ -3000,6 +3000,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
     let (dpi, monitor, rounded) = (win.dpi, win.monitor, win.rounded);
     let fonts = Fonts::new(dpi as f32 / 96.0);
     let size = setting(saved, "notch").unwrap_or(notch::SIZES[1]).clamp(0.8, 2.5);
+    let (notch_fonts, words_fonts) = edge::fonts(dpi as f32 / 96.0 * size);
     let (library, trouble) = Library::open(library::file());
     let mut app = App {
         hwnd: win.hwnd,
@@ -3023,8 +3024,8 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         monitor,
         size,
         style: saved_style(saved),
-        notch_fonts: Fonts::new(dpi as f32 / 96.0 * size),
-        words_fonts: Fonts::new(dpi as f32 / 96.0 * size * notch::WORDS),
+        notch_fonts,
+        words_fonts,
         tray: Tray::new(),
         media: None,
         wants_keys: setting(saved, "shortcut").unwrap_or(true),
