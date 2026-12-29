@@ -226,8 +226,8 @@ impl App {
         // A new song's cover takes a moment. Until then it's still the last one's.
         let art = self.art.as_deref().filter(|a| self.pos < Duration::from_millis(1500) || self.song().is_some_and(|s| s.thumb == a.url));
         let covers = art.map_or_else(|| vec![&self.blank], |a| vec![&a.notch[0], &a.notch[1], &a.small, &a.notch[2], &a.big]);
-        let accent = if self.paused { draw::mix(0x5b5c66, self.look.accent, 0.55) } else { self.look.accent };
-        let shades = (self.glass_notch && !self.light).then_some(self.shades);
+        let accent = if self.paused { draw::mix(0x5b5c66, self.bars(), 0.55) } else { self.bars() };
+        let shades = self.clear_notch().then_some(self.shades);
         let accent = shades.iter().flatten().fold(accent, |a, s| draw::over(a, draw::pack(*s)));
         side::notch_glass(shades.map(|s| draw::pack(s[2])));
         self.notch.draw(middle, &Scene { edge: self.edge, scale, accent, shades, done, covers }, bars);
@@ -364,6 +364,11 @@ impl App {
 
     // ---- glass ----
 
+    /// The notch is glass now. (Not in lightweight mode, nor where everything is black.)
+    pub(super) fn clear_notch(&self) -> bool {
+        self.glass_notch && !self.light && !self.black
+    }
+
     pub(super) fn set_glass_notch(&mut self, on: bool) {
         self.glass_notch = on;
         self.look_beside();
@@ -372,7 +377,7 @@ impl App {
 
     /// Asks for the colours next to the notch, while it's at rest.
     pub(super) fn look_beside(&mut self) {
-        if !self.glass_notch || self.light || self.looking || !self.tab_on || !self.awake || self.open || self.notch.moving() || self.notch.panel.is_some() {
+        if !self.clear_notch() || self.looking || !self.tab_on || !self.awake || self.open || self.notch.moving() || self.notch.panel.is_some() {
             return;
         }
         self.looking = true;
@@ -405,7 +410,7 @@ impl App {
             unsafe { _ = KillTimer(Some(self.hwnd), SHADE) };
         }
         // (While it moves, it's drawn anyway.)
-        if self.glass_notch && !self.light && self.tab_on && !self.notch.moving() {
+        if self.clear_notch() && self.tab_on && !self.notch.moving() {
             self.draw_notch(false);
         }
     }

@@ -4,6 +4,14 @@ use super::*;
 use crate::draw::INK;
 
 const SHUFFLE: &str = "\u{e8b1}";
+/// A cover that fills the top of the player is a bit wider than that.
+const BIG_ART: i32 = 346;
+
+/// From 0 to 1 between two places, without corners.
+fn soft(at: f32, from: f32, to: f32) -> f32 {
+    let t = ((at - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 impl App {
     #[cfg(windows)]
@@ -18,7 +26,7 @@ impl App {
     /// `bare` the song's cover is missing.
     pub(super) fn paint_on(&self, c: &mut Canvas, bare: bool) {
         c.fill(&self.look.back);
-        if self.large_art && self.on_song() && !self.wants_words {
+        if self.fills_top() {
             self.paint_large_cover(c);
         }
         self.paint_top(c);
@@ -48,17 +56,33 @@ impl App {
 
     /// Where the song's cover is.
     pub(super) fn art_place(&self) -> Rc {
-        if self.large_art { self.rc(0, 22, WIDTH, WIDTH) } else { self.rc((WIDTH - ART) / 2, 64, ART, ART) }
+        if self.large_art { self.rc((WIDTH - BIG_ART) / 2, 0, BIG_ART, BIG_ART) } else { self.rc((WIDTH - ART) / 2, 64, ART, ART) }
     }
 
-    /// How much of the panel's background is over a cover that fills its top, at this height: most
-    /// behind the buttons above, and more and more of it behind the song's name.
+    /// The cover fills the top of the player now.
+    pub(super) fn fills_top(&self) -> bool {
+        self.large_art && self.on_song() && !self.wants_words
+    }
+
+    /// How much of the panel's background is over such a cover at this height: more and more
+    /// behind the song's name, and all of it below the bar.
     pub(super) fn cover_veil(y: f32) -> f32 {
-        let soft = |from: f32, to: f32| {
-            let t = ((y - from) / (to - from)).clamp(0.0, 1.0);
-            t * t * (3.0 - 2.0 * t)
-        };
-        (1.0 - soft(20.0, 72.0)).max(soft(200.0, 284.0))
+        soft(y, 254.0, 345.0)
+    }
+
+    /// How bright it may be there, so that the name can be read.
+    pub(super) fn cover_most(y: f32) -> f32 {
+        255.0 - 147.0 * soft(y, 224.0, 274.0) - 30.0 * soft(y, 282.0, 298.0)
+    }
+
+    /// The names under the title. (They stand on the cover too, if it fills the top.)
+    pub(super) fn by_color(look: &Look, on_cover: bool) -> u32 {
+        if on_cover { draw::mix(look.dim, WHITE, 0.5) } else { look.dim }
+    }
+
+    /// How much darker it is behind the buttons above.
+    pub(super) fn cover_shade(y: f32) -> f32 {
+        0.62 * (1.0 - soft(y, 36.0, 92.0))
     }
 
     fn paint_large_cover(&self, c: &mut Canvas) {
@@ -67,7 +91,8 @@ impl App {
             Some(p) => {
                 c.picture(r, 0.0, p);
                 let scale = 96.0 / self.dpi as f32;
-                c.veil(r, &self.look.back, |y| App::cover_veil((r.y + y) as f32 * scale));
+                c.shade(r, |y| App::cover_shade((r.y + y) as f32 * scale));
+                c.sink(r, &self.look.back, |y| (App::cover_veil((r.y + y) as f32 * scale), App::cover_most((r.y + y) as f32 * scale)));
             }
             None => c.text("\u{ec4f}", self.rc(0, 64, WIDTH, ART), self.fonts.icon_big, self.look.dim, Align::Center),
         }
@@ -92,7 +117,8 @@ impl App {
     }
 
     fn paint_top(&self, c: &mut Canvas) {
-        let (f, dim) = (&self.fonts, self.look.dim);
+        // (Gray would be hard to see on a cover.)
+        let (f, dim) = (&self.fonts, if self.fills_top() { TEXT } else { self.look.dim });
         let field = self.place(Hit::Field);
         let naming = self.page == Page::Name;
         if naming {
@@ -197,6 +223,7 @@ impl App {
 
         c.text(&song.title, self.rc(20, 269, WIDTH - 40, 24), f.title, TEXT, Align::Center);
         let (about, color) = self.about();
+        let color = if self.trouble.is_empty() { App::by_color(&self.look, self.fills_top()) } else { color };
         let line = self.rc(20, 293, WIDTH - 40, 18);
         if self.trouble.is_empty() {
             // (Every name leads to that artist.)

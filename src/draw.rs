@@ -242,6 +242,16 @@ pub fn smooth(cell: impl Fn(i32, i32) -> [f32; 3], w: i32, h: i32, x: impl Fn(i3
     out
 }
 
+/// A pixel of a picture that ends in `back`: no brighter than `most` (or than the background, if
+/// that's brighter), and with `much` of the background over it.
+pub fn sunk(p: u32, back: u32, much: f32, most: f32) -> u32 {
+    // (About what `seen` says, but quick.)
+    let bright = |c: u32| luma(rgb(c)).max(0.86 * (c >> 8 & 0xff) as f32).max(0.5 * (c >> 16 & 0xff) as f32);
+    let (is, most) = (bright(p), most.max(bright(back)));
+    let p = if is > most { blend(0, p, (256.0 * most / is) as u32) } else { p };
+    blend(p, back, (much.clamp(0.0, 1.0) * 256.0) as u32)
+}
+
 /// As bright as the eye sees it, 0 to 255: a pure green is brighter than its luma says.
 pub fn seen(c: [f32; 3]) -> f32 {
     let light = c.map(|v| (v / 255.0).powf(2.2));
@@ -356,6 +366,11 @@ impl Look {
     /// From one colour. It's lighter than a cover would be, or pink would be a dark red.
     pub fn plain(color: u32, w: i32, h: i32) -> Look {
         Look::make(Some((Wash::plain(color), color)), 140.0, 0.9, w, h)
+    }
+
+    /// All black, with nothing but white and gray on it.
+    pub fn black(w: i32, h: i32) -> Look {
+        Look { back: vec![0; (w * h) as usize], accent: 0xf7f7fa, field: 0x1c1c1f, card: 0x1c1c1f, dim: 0x96969e, edge: 0x2e2e33 }
     }
 
     /// White text has to stay readable, so it never gets brighter than `brightest`, or than what's
@@ -509,6 +524,32 @@ impl Canvas {
             if let Some(&color) = pic.pixels.get((y * pic.size + x) as usize).filter(|_| x < pic.size) {
                 let solid = 0.5 - far(x, y);
                 *p = if solid >= 1.0 { color } else { mix(*p, color, solid.max(0.0)) };
+            }
+        });
+    }
+
+    /// Makes a part of what's drawn darker, as much as `much` says for each of its lines.
+    pub fn shade(&mut self, r: Rc, much: impl Fn(i32) -> f32) {
+        self.each(r, |p, _, y| {
+            let t = (much(y).clamp(0.0, 1.0) * 256.0) as u32;
+            if t > 0 {
+                *p = blend(*p, 0, t);
+            }
+        });
+    }
+
+    /// Lets a picture end in the background `back`, with text over both. For each line, `how` says
+    /// how much of the background is over it, and how bright it may be (see `sunk`).
+    pub fn sink(&mut self, r: Rc, back: &[u32], how: impl Fn(i32) -> (f32, f32)) {
+        let (w, h) = (self.w, self.h);
+        if back.len() != (w * h) as usize {
+            return;
+        }
+        let lines: Vec<_> = (0..r.h).map(how).collect();
+        self.each(r, |p, x, y| {
+            let (much, most) = lines[y as usize];
+            if much > 0.0 || most < 255.0 {
+                *p = sunk(*p, back[((r.y + y) * w + r.x + x) as usize], much, most);
             }
         });
     }

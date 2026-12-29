@@ -255,7 +255,7 @@ enum Hit {
     Tab(Group),
     /// How large the cover is on the player.
     Design(bool),
-    /// One of the glasses, the first being none, and one of the sleep timer's choices.
+    /// What the panel is made of: colour, one of the glasses, or black. And one of the sleep timer's choices.
     Glass(usize),
     Nap(usize),
     /// Saves the playlists to a file, or adds them from one.
@@ -569,6 +569,8 @@ struct App {
     strength: Strength,
     /// The user wants glass. (In lightweight mode there's none all the same.)
     wants_glass: bool,
+    /// The user wants everything black, except for the sound bars.
+    black: bool,
     /// Lightweight mode: less memory and less work.
     light: bool,
     /// The brightest colour of the glass on the panel. None while the cover is behind it.
@@ -1145,7 +1147,7 @@ impl App {
         }
         if self.on_options() {
             let choices = Edge::ALL.map(Dock).into_iter().chain(crate::app::Style::ALL.map(Style)).chain([0, 1, 2].map(Size)).chain([0, 1, 2].map(Smooth));
-            let more = Group::ALL.map(Tab).into_iter().chain([false, true].map(Design)).chain((0..4).map(Glass)).chain((0..options::NAPS.len()).map(Nap)).chain([true, false].map(File));
+            let more = Group::ALL.map(Tab).into_iter().chain([false, true].map(Design)).chain((0..options::BACKS.len()).map(Glass)).chain((0..options::NAPS.len()).map(Nap)).chain([true, false].map(File));
             let colors = (0..color::THEMES.len()).map(Swatch).chain([Hue]);
             return choices.chain(more).chain(colors).chain((0..self.options().len()).map(Choice)).find(|&h| self.place(h).has(x, y)).unwrap_or(Nothing);
         }
@@ -2276,7 +2278,10 @@ impl App {
             // The second check: the panel's size may have changed since it was asked for.
             Event::Art(art, look) if self.song().is_some_and(|s| s.thumb == art.url) && art.big.size == self.art_place().w => {
                 self.art = Some(art);
-                if self.theme.is_some() {
+                if self.black {
+                    // (Only the bars take on its colour.)
+                    self.recolor();
+                } else if self.theme.is_some() {
                     self.redraw();
                     self.nudge();
                 } else if self.shine.is_some() {
@@ -2439,7 +2444,7 @@ impl App {
             Hit::Choice(i) => self.choose(i),
             Hit::Tab(group) => self.turn_options(group),
             Hit::Design(large) => self.choose_design(large),
-            Hit::Glass(i) => self.choose_glass(i.checked_sub(1).map(|i| Strength::ALL[i])),
+            Hit::Glass(i) => self.choose_glass(i),
             Hit::Nap(i) => self.set_nap(i),
             Hit::File(save) => self.ask_file(save),
             Hit::Dock(edge) => self.dock(edge),
@@ -2883,7 +2888,7 @@ impl App {
         let glass = if self.wants_glass { Strength::NAMES[self.strength as usize] } else { "off" };
         if let Some(p) = settings_path() {
             let color = self.theme.map_or("cover".into(), |c| format!("{c:06x}"));
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\ncolor={color}\ncover={}\nlyrics={}\nnotchlyrics={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, if self.large_art { "big" } else { "small" }, self.wants_words, self.sings);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\nblack={}\ncolor={color}\ncover={}\nlyrics={}\nnotchlyrics={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, self.black, if self.large_art { "big" } else { "small" }, self.wants_words, self.sings);
             _ = std::fs::write(p, s);
         }
     }
@@ -3014,7 +3019,8 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         theme: color::saved_theme(saved),
         glass: None,
         strength: saved_glass(saved).1,
-        wants_glass: saved_glass(saved).0,
+        wants_glass: saved_glass(saved).0 && setting(saved, "black") != Some(true),
+        black: setting(saved, "black").unwrap_or(false),
         light: setting(saved, "light").unwrap_or(false),
         shine: None,
         glass_wait: 0,

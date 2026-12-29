@@ -83,8 +83,11 @@ glass=$glass"
     ./hand move p 100 325; ./hand drag p 130 325; sleep 2.5; shot 54-$glass-own; grep color= "$data/settings.ini"
     # And away again: with "No color", and with a click on some glass.
     ./hand click p 150 217; sleep 2.5; shot 55-$glass-no-color; grep color= "$data/settings.ini"
-    ./hand click p 45 255; sleep 2.5; ./hand click p 183 179; sleep 1; shot 56-$glass-glass-again; grep -e color= -e glass= "$data/settings.ini"
+    ./hand click p 45 255; sleep 2.5; ./hand click p 149 179; sleep 1; shot 56-$glass-glass-again; grep -e color= -e glass= "$data/settings.ini"
     ./hand click p 202 29; sleep 1.5; shot 57-$glass-home
+    # All black.
+    ./hand click p 246 29; sleep .6; ./hand click p 255 179; sleep 1; shot 58-$glass-black; grep -e black= -e glass= "$data/settings.ini"
+    ./hand click p 202 29; sleep 1.5; shot 59-$glass-black-home
     end "colours, glass $glass"; quit; wait $!
   done
 }
@@ -108,7 +111,7 @@ slides() {
 # The other pages of the options, with the mouse on a line of each.
 options() {
   start options "edge=right"; ./hand move p 150 160; ./hand click p 246 29; sleep .6
-  ./hand move p 117 179; sleep .4; shot 80-look
+  ./hand move p 255 179; sleep .4; shot 80-look
   ./hand click p 136 73; sleep .4; ./hand move p 213 217; sleep .4; shot 81-sound
   ./hand click p 198 73; sleep .4; ./hand move p 150 269; sleep .4; shot 82-notch
   ./hand click p 260 73; sleep .4; ./hand move p 150 269; sleep .4; shot 83-app; ./hand move p 204 307; sleep .4; shot 84-app-file

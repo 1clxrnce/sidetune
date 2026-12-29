@@ -57,7 +57,10 @@ pub(super) enum Opt {
     File,
 }
 
-const GLASS: &str = "Glass";
+const GLASS: &str = "Background";
+/// What it can be: only colour, some glass, or all black.
+pub(super) const BACKS: [&str; 5] = ["Solid", "Clear", "Medium", "Frosted", "Black"];
+const BLACK: usize = 4;
 const SLEEP_TIMER: &str = "Sleep timer";
 
 /// What the sleep timer can wait for, and how many minutes that is.
@@ -114,8 +117,7 @@ impl App {
     /// its name is above it.
     fn many(o: Opt) -> Option<(usize, i32)> {
         match o {
-            Opt::Glass => Some((4, 66)),
-            Opt::Nap => Some((NAPS.len(), 53)),
+            Opt::Glass | Opt::Nap => Some((5, 53)),
             Opt::Edge | Opt::Style | Opt::Size | Opt::Smooth => Some((3, 46)),
             Opt::File | Opt::Design => Some((2, 52)),
             _ => None,
@@ -201,8 +203,10 @@ impl App {
         self.redraw();
     }
 
-    /// Some glass, or none. Glass is seen through again, so a colour of the panel's own goes away.
-    pub(super) fn choose_glass(&mut self, how: Option<Strength>) {
+    /// One of `BACKS`. Glass is seen through again, so a colour of the panel's own goes away.
+    pub(super) fn choose_glass(&mut self, i: usize) {
+        let how = i.checked_sub(1).and_then(|i| Strength::ALL.get(i).copied());
+        self.black = i == BLACK;
         self.strength = how.unwrap_or(self.strength);
         self.wants_glass = how.is_some();
         if how.is_some() {
@@ -385,8 +389,12 @@ impl App {
         let keys = side::KEYS_WITH;
         match o {
             Some(Opt::Design) => ["How large the picture is on the player.".into(), String::new()],
+            Some(Opt::Glass) if self.hover == Hit::Glass(BLACK) => ["All black, except the bars on the notch.".into(), String::new()],
+            Some(Opt::Glass) if self.hover == Hit::Glass(0) => ["Only its colors, no glass.".into(), String::new()],
             Some(Opt::Glass) if self.theme.is_some() => ["Back to glass, without your color.".into(), String::new()],
             Some(Opt::Glass) => ["How much of what's behind it you see.".into(), String::new()],
+            Some(Opt::Cover) if self.black => ["The bars take the album cover's color.".into(), String::new()],
+            Some(Opt::Hue) if self.black => ["The color of the bars on the notch.".into(), String::new()],
             Some(Opt::Cover) => ["It takes the album cover's colors.".into(), String::new()],
             Some(Opt::Hue) => ["Slide for any other color.".into(), String::new()],
             Some(Opt::Nap) => ["The music fades out and stops then.".into(), String::new()],
@@ -395,6 +403,7 @@ impl App {
             Some(Opt::Edge) => ["The edge of the screen it lives at.".into(), String::new()],
             Some(Opt::Style) => ["How much of the notch you see.".into(), String::new()],
             Some(Opt::Size) => ["How large the notch is.".into(), String::new()],
+            Some(Opt::GlassNotch) if self.black => ["Not while everything is black.".into(), String::new()],
             Some(Opt::GlassNotch) if self.light => ["Not in lightweight mode.".into(), String::new()],
             Some(Opt::GlassNotch) => ["The notch is glass too, not black.".into(), String::new()],
             Some(Opt::Sings) => ["The notch shows the line being sung,".into(), "if the song has lyrics.".into()],
@@ -475,8 +484,8 @@ impl App {
             match o {
                 Opt::Head(_) => {}
                 Opt::Glass => {
-                    let now = if self.wants_glass { 1 + self.strength as usize } else { 0 };
-                    self.paint_choice(c, &["Off", "Clear", "Medium", "Frosted"].iter().enumerate().map(|(i, s)| (Hit::Glass(i), *s, i == now)).collect::<Vec<_>>());
+                    let now = if self.black { BLACK } else if self.wants_glass { 1 + self.strength as usize } else { 0 };
+                    self.paint_choice(c, &BACKS.iter().enumerate().map(|(i, s)| (Hit::Glass(i), *s, i == now)).collect::<Vec<_>>());
                 }
                 Opt::Cover if self.theme.is_none() => c.text("\u{e73e}", Rc { x: r.x + r.w - self.px(34), w: self.px(24), ..r }, f.icon, self.look.accent, Align::Center),
                 Opt::Cover => c.text(self.theme_name(), Rc { w: r.w - self.px(12), ..r }, f.small, self.look.accent, Align::Right),

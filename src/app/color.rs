@@ -37,10 +37,16 @@ impl App {
         self.theme.or(self.art.as_deref().map(|a| a.accent)).unwrap_or(draw::CREAM)
     }
 
+    /// The sound bars' colour. They have one even where everything else is black.
+    pub(super) fn bars(&self) -> u32 {
+        if self.black { draw::over(self.accent, 0) } else { self.look.accent }
+    }
+
     /// How it looks without glass.
     pub(super) fn plain_look(&self) -> Look {
         let (w, h) = (self.px(WIDTH), self.px(HEIGHT));
         match self.theme {
+            _ if self.black => Look::black(w, h),
             Some(c) => Look::plain(c, w, h),
             None => Look::new(self.art.as_deref().map(|a| (a.wash, a.accent)), w, h),
         }
@@ -143,5 +149,38 @@ mod tests {
             }
             assert!(draw::contrast(look.field, draw::hint(look.field)) > 4.5 && draw::contrast(look.card, look.accent) > 3.5, "{color:06x}");
         }
+    }
+
+    #[test]
+    fn text_can_be_read_on_a_large_cover() {
+        let looks = THEMES.iter().map(|t| Look::plain(t.1, 300, 430)).chain([Look::black(300, 430), Look::new(None, 300, 430)]);
+        for look in looks {
+            for cover in [WHITE, 0x00ff00, 0xffff00, 0x00ffff, 0xff0000, 0xff00ff, 0x808080, 0] {
+                let least = |from: usize, to: usize, text: u32| {
+                    let on = |y: usize| draw::sunk(cover, look.back[y * 300 + 150], App::cover_veil(y as f32), App::cover_most(y as f32));
+                    (from..to).map(|y| draw::contrast(on(y), text)).fold(99.0, f32::min)
+                };
+                let (title, by, time) = (least(274, 290, WHITE), least(296, 310, App::by_color(&look, true)), least(333, 346, look.dim));
+                assert!(title > 4.5 && by > 4.5 && time > 4.4, "{title} {by} {time} on {cover:06x}, {:06x}", look.accent);
+            }
+        }
+        for y in 16..46 {
+            assert!(draw::contrast(draw::mix(WHITE, 0, App::cover_shade(y as f32)), WHITE) > 4.5, "{y}");
+        }
+    }
+
+    #[test]
+    fn black_is_black_and_can_be_read() {
+        let look = Look::black(300, 430);
+        assert!(look.back.len() == 300 * 430 && look.back.iter().all(|p| *p == 0));
+        // Nothing on it has a colour.
+        for c in [look.accent, look.field, look.card, look.dim, look.edge] {
+            assert!(to_hsv(c)[1] < 0.11, "{c:06x}");
+        }
+        for on in [0, look.field, look.card] {
+            assert!(draw::contrast(on, look.dim) > 4.5 && draw::contrast(on, look.accent) > 12.0 && draw::contrast(on, draw::hint(look.field)) > 4.5);
+        }
+        // What's on can be told from what's off.
+        assert!(draw::contrast(look.accent, look.dim) > 2.5);
     }
 }

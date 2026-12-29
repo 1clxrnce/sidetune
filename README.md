@@ -144,8 +144,9 @@ on a Mac, and the icon beside the clock is the music note in the menu bar.
 The options are four small pages, side by side. ⋯ opens the one you used last. Point at a line to
 read what it does.
 
-- **Look**: a small album cover on the player, or a big one that fills its top. Then clear,
-  medium or frosted glass, or none. Pick pink, another of the ten colours, or slide to any other one.
+- **Look**: a small album cover on the player, or a big one that fills its top. Then the
+  background: clear, medium or frosted glass, solid, or **Black**. That's the dark mode: all black, and
+  only the bars on the notch have a colour. Pick pink, another of the ten colours, or slide to any other one.
   **No color** takes it off again, and so does a click on a glass.
 - **Sound**: the sleep timer, which stops the music after 15 or 30 minutes, an hour, or this song,
   and fades it away over the last 20 seconds. Even volume raises quiet songs so that you don't have to.
