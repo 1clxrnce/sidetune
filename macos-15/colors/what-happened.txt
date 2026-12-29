@@ -4,6 +4,8 @@ color=87ffc4
 color=cover
 glass=medium
 color=cover
+glass=off
+black=true
 colours, glass medium: still running
 color=ff8ac2
 color=c698ff
@@ -11,4 +13,6 @@ color=87ffc4
 color=cover
 glass=medium
 color=cover
+glass=off
+black=true
 colours, glass off: still running

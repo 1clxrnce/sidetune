@@ -6,16 +6,16 @@ layer 3 alpha 1 (714.0, 150.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (600.0, 600.0) may post: true
 open: processor % and memory:
-0.9  21M-
-SideTune [3175]: 64-bit    Footprint: 21 MB (16384 bytes per page)
+0.7  20M 
+SideTune [5557]: 64-bit    Footprint: 20 MB (16384 bytes per page)
 used it: still running
 IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
 layer 25 alpha 1 (779.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (714.0, 150.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (1015.0, 365.0) may post: true
-layer 25 alpha 1 (409.0, 0.0, 142.0, 15.0)
 layer 25 alpha 1 (779.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (330.0, 35.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (480.0, 60.0) may post: true
 layer 25 alpha 1 (409.0, 0.0, 142.0, 15.0)
@@ -52,12 +52,13 @@ volume=0.80
 even=true
 smooth=0
 light=false
+black=false
 color=cover
 cover=small
 lyrics=false
 notchlyrics=false
 at rest: processor % and memory:
 0.1  19M 
-SideTune [4547]: 64-bit    Footprint: 19 MB (16384 bytes per page)
+SideTune [7200]: 64-bit    Footprint: 19 MB (16384 bytes per page)
 at rest: still running
        1
