@@ -1,25 +1,25 @@
 ProductName:		macOS
 ProductVersion:		15.8.3
 BuildVersion:		24H241
-layer 25 alpha 1 (773.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (765.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (714.0, 150.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (600.0, 600.0) may post: true
 open: processor % and memory:
-0.6  21M-
-SideTune [2740]: 64-bit    Footprint: 21 MB (16384 bytes per page)
+0.9  22M-
+SideTune [4369]: 64-bit    Footprint: 22 MB (16384 bytes per page)
 used it: still running
 IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver
-layer 25 alpha 1 (773.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (765.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (714.0, 150.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (1015.0, 365.0) may post: true
-layer 25 alpha 1 (409.0, 0.0, 142.0, 15.0)
-layer 25 alpha 1 (773.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (765.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (330.0, 35.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (480.0, 60.0) may post: true
 layer 25 alpha 1 (409.0, 0.0, 142.0, 15.0)
-layer 25 alpha 1 (773.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (765.0, 0.0, 28.0, 24.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (200.0, 600.0) may post: true
 moved it: still running
@@ -27,14 +27,14 @@ volume and like, before and after the shortcuts:
 volume=0.70
 volume=0.70
 "liked":[{"id":"1E2ihUl6ed4","title":"Bad Habit","artist":"Steve Lacy
-layer 25 alpha 1 (773.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (765.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (330.0, 35.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
-mouse (787.0, 12.0) may post: true
+mouse (779.0, 12.0) may post: true
 layer 25 alpha 1 (409.0, 0.0, 142.0, 15.0)
-layer 25 alpha 1 (773.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (765.0, 0.0, 28.0, 24.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
-mouse (787.0, 12.0) may post: true
+mouse (779.0, 12.0) may post: true
 after Quit, this should say gone: GONE
 x=330
 y=35
@@ -57,8 +57,9 @@ color=cover
 cover=small
 lyrics=false
 notchlyrics=false
+fullscreen=true
 at rest: processor % and memory:
-0.0  17M 
-SideTune [3777]: 64-bit    Footprint: 16 MB (16384 bytes per page)
+0.2  17M
+SideTune [5639]: 64-bit    Footprint: 17 MB (16384 bytes per page)
 at rest: still running
        1

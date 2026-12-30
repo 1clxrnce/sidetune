@@ -2,10 +2,10 @@ ProductName:		macOS
 ProductVersion:		15.8.3
 BuildVersion:		24H241
 before: 0.11.9
-layer 25 alpha 1 (773.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (765.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (714.0, 151.0, 300.0, 430.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (864.0, 321.0) may post: true
-after: 0.19.0, opened again: 18144 -> 18752
+after: 0.19.0, opened again: 23029 -> 23884
 signature fine
 SideTune.app
