@@ -14,6 +14,16 @@ fn bring(file: &Path) -> Option<Library> {
     library::from_backup(&std::fs::read(file).ok()?)
 }
 
+/// What has been added, in words.
+fn told(new: &library::Added) -> String {
+    let some = |n: usize, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+    let parts: Vec<String> = [(new.songs, "song"), (new.lists, "playlist"), (new.artists, "artist")].iter().filter(|p| p.0 > 0).map(|p| some(p.0, p.1)).collect();
+    match &parts[..] {
+        [all @ .., last] if !all.is_empty() => format!("Added {} and {last}", all.join(", ")),
+        _ => format!("Added {}", parts.concat()),
+    }
+}
+
 impl App {
     /// Asks where to, and answers with `Event::Kept`; or where from, with `Event::Brought`.
     pub(super) fn ask_file(&mut self, save: bool) {
@@ -49,20 +59,26 @@ impl App {
     pub(super) fn brought(&mut self, what: Option<Option<Library>>) {
         match what {
             Some(Some(new)) => {
-                let (songs, lists) = self.library.merge(new);
-                let lists = match lists {
-                    0 => String::new(),
-                    1 => " and 1 playlist".into(),
-                    n => format!(" and {n} playlists"),
-                };
-                if songs == 0 && lists.is_empty() {
+                let new = self.library.merge(new);
+                if new == library::Added::default() {
                     return self.come_back("You have all of these already");
                 }
                 self.keep();
-                self.come_back(&format!("Added {}{lists}", count(songs)));
+                self.come_back(&told(&new));
             }
             Some(None) => self.come_back("There are no playlists in this file\nChoose one that SideTune has saved"),
             None => self.asking = false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_what_was_added() {
+        let said = |songs, lists, artists| told(&library::Added { songs, lists, artists });
+        assert_eq!([said(1, 0, 0), said(12, 1, 0), said(0, 2, 0), said(3, 1, 2)], ["Added 1 song", "Added 12 songs and 1 playlist", "Added 2 playlists", "Added 3 songs, 1 playlist and 2 artists"]);
     }
 }

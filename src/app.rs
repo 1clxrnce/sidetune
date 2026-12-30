@@ -78,15 +78,16 @@ const FIELD_WIDTH: i32 = WIDTH - 24 - 4 * TOP - 4;
 const ROW: i32 = 50;
 /// The title of a page, above its list.
 const HEAD: i32 = 36;
-/// A heading between songs.
-const HEADING: i32 = 30;
+/// A heading between songs, and one that's the whole page's.
+const HEADING: i32 = 34;
+const HEADLINE: i32 = 34;
 /// A search that's suggested.
 const HINT_ROW: i32 = 34;
 /// The pictures of artists played lately, and the line they're on.
-const FACE: i32 = 46;
-const FACES: i32 = 82;
+const FACE: i32 = 54;
+const FACES: i32 = 94;
 /// How many there are.
-const MANY_FACES: usize = 5;
+const MANY_FACES: usize = 4;
 /// The song playing, at the bottom while something else fills the panel.
 const MINI: i32 = 56;
 const MENU: i32 = 210;
@@ -241,7 +242,9 @@ enum Hit {
     About,
     /// Keeps a playlist that's shown.
     Save,
-    /// One of the artists played lately.
+    /// Likes the artist whose page this is.
+    Love,
+    /// One of the artists played lately, or liked.
     Face(usize),
     /// A line of the page, and the buttons on it.
     Row(usize),
@@ -354,9 +357,10 @@ enum Line {
     /// A heading above songs in the queue, and any other heading.
     Head(Why),
     Label(&'static str),
-    /// The heading above what was played lately, and the artists.
+    /// The heading above what was played lately.
     Lately,
-    Faces,
+    /// One of the lines with artists.
+    Faces(usize),
     /// A search that's suggested, by its place.
     Hint(usize),
     /// An artist or an album of the page, by its place, and "All songs".
@@ -365,6 +369,10 @@ enum Line {
     Every,
     Liked,
     Recent,
+    /// The heading above the artists the user likes, with a button for all of them.
+    Loved,
+    /// The heading above the playlists, with a button for a new one.
+    Lists,
     Playlist(u32),
     /// Makes a new playlist.
     New,
@@ -373,7 +381,7 @@ enum Line {
 impl Line {
     /// It can't be clicked, or only parts of it.
     fn heading(self) -> bool {
-        matches!(self, Line::Head(_) | Line::Label(_) | Line::Lately | Line::Faces)
+        matches!(self, Line::Head(_) | Line::Label(_) | Line::Lately | Line::Loved | Line::Lists | Line::Faces(_))
     }
 }
 
@@ -707,6 +715,8 @@ struct App {
     /// Artists and albums that were opened.
     shelves: Vec<Shelf>,
     last_shelf: u32,
+    /// The library shows every artist the user likes, not only a line of them.
+    all_artists: bool,
     searching: bool,
     /// What to say in place of the results: an icon, a line, and a smaller one.
     note: Option<(&'static str, String, &'static str)>,
@@ -945,7 +955,12 @@ impl App {
             Page::Library | Page::Choose => {
                 let library = self.page == Page::Library;
                 let own = library.then_some(Line::Liked).into_iter().chain((library && !self.history.is_empty()).then_some(Line::Recent));
-                own.chain(self.library.playlists.iter().map(|p| Line::Playlist(p.no))).chain([Line::New]).collect()
+                let some = if self.all_artists { usize::MAX } else { 1 };
+                let faces = (0..self.library.artists.len().div_ceil(MANY_FACES).min(some)).map(Line::Faces);
+                let artists = (library && !self.library.artists.is_empty()).then(|| [Line::Loved].into_iter().chain(faces)).into_iter().flatten();
+                let own = own.chain(artists);
+                let lists = self.library.playlists.iter().map(|p| Line::Playlist(p.no));
+                if library && !self.library.playlists.is_empty() { own.chain([Line::Lists]).chain(lists).collect() } else { own.chain(lists).chain([Line::New]).collect() }
             }
             Page::Results => self.found_lines(),
             Page::Songs(Place::Shelf(no)) => self.shelf_lines(no),
@@ -957,8 +972,9 @@ impl App {
 
     fn height(&self, line: Line) -> i32 {
         self.px(match line {
-            Line::Faces => FACES,
+            Line::Faces(_) => FACES,
             Line::Hint(_) => HINT_ROW,
+            Line::Lately => HEADLINE,
             _ if line.heading() => HEADING,
             _ => ROW,
         })
@@ -983,9 +999,13 @@ impl App {
     fn buttons(&self, n: usize, line: Line, r: Rc) -> Vec<(Hit, Rc)> {
         let spot = |from_end: i32| Rc { x: r.x + r.w - self.px(from_end), w: self.px(32), ..r.middle(self.px(32)) };
         match line {
-            Line::Faces => (0..self.history.faces(MANY_FACES).len()).map(|i| (Hit::Face(i), self.face(i, r))).collect(),
-            Line::Head(Why::Added) | Line::Lately => vec![(Hit::Empty(n), Rc { x: r.x + r.w - self.px(54), y: r.y + self.px(3), w: self.px(50), h: self.px(24) })],
-            Line::Head(_) | Line::Label(_) | Line::Hint(_) | Line::Artist(_) | Line::Album(_) | Line::Every => vec![],
+            Line::Faces(l) => self.faces_on(l).iter().map(|f| (Hit::Face(f.0), self.face(f.0, r))).collect(),
+            Line::Loved if self.library.artists.len() > MANY_FACES => vec![(Hit::Empty(n), Rc { x: r.x + r.w - self.px(70), y: r.y + self.px(6), w: self.px(66), h: self.px(24) })],
+            // (Where the arrow is, while the mouse is on the line.)
+            Line::Artist(_) => vec![(Hit::Heart(n), spot(38))],
+            Line::Head(Why::Added) => vec![(Hit::Empty(n), Rc { x: r.x + r.w - self.px(54), y: r.y + self.px(6), w: self.px(50), h: self.px(24) })],
+            Line::Lists => vec![(Hit::Empty(n), Rc { x: r.x + r.w - self.px(36), y: r.y + self.px(4), w: self.px(28), h: self.px(28) })],
+            Line::Head(_) | Line::Label(_) | Line::Lately | Line::Loved | Line::Hint(_) | Line::Album(_) | Line::Every => vec![],
             Line::Playlist(_) if self.page == Page::Library => vec![(Hit::Dots(n), spot(38))],
             Line::Liked | Line::Recent | Line::Playlist(_) | Line::New => vec![],
             _ if self.added_on(line).is_some() => vec![(Hit::Drop(n), spot(38)), (Hit::Dots(n), spot(70))],
@@ -1024,8 +1044,8 @@ impl App {
         let near = |r: &Rc| r.y + r.h > area.y && r.y < area.y + area.h + self.px(4 * ROW);
         let title = self.open_shelf().map(|s| s.card().thumb.as_str());
         let rows: Vec<Line> = self.rows().iter().filter(|(_, r)| near(r)).map(|r| r.0).collect();
-        let faces = if rows.contains(&Line::Faces) { self.history.faces(MANY_FACES) } else { vec![] };
-        let faces = faces.iter().filter(|f| !f.thumb.is_empty()).map(|f| face_key(&f.thumb));
+        let faces = rows.iter().filter_map(|l| if let Line::Faces(l) = l { Some(self.faces_on(*l)) } else { None }).flatten();
+        let faces = faces.filter(|f| !f.1.thumb.is_empty()).map(|f| face_key(&f.1.thumb));
         let urls = title.into_iter().chain(rows.iter().filter_map(|l| self.cover_of(*l))).filter(|u| !u.is_empty()).map(str::to_owned).chain(faces).collect();
         self.covers.want(urls, self.light);
         let hwnd = self.hwnd.0 as isize;
@@ -1100,13 +1120,14 @@ impl App {
             }
             Hit::Like if song => self.rc(24, 350, 36, 36),
             Hit::Queue if song => self.rc(WIDTH - 24 - 36, 350, 36, 36),
-            Hit::Back if self.title().is_some() => self.rc(10, 56, 32, 32),
+            Hit::Back if self.title().is_some() && self.page != Page::Library => self.rc(10, 56, 32, 32),
             Hit::About if matches!(self.page, Page::Songs(Place::Playlist(_))) || self.page == Page::Songs(Place::Recent) && !self.history.is_empty() => self.rc(WIDTH - 12 - 32, 56, 32, 32),
             Hit::PlayAll | Hit::MixAll if matches!(self.page, Page::Songs(_)) && self.songs().len() > (hit == Hit::MixAll) as usize => {
-                let about = if self.place(Hit::About).w + self.place(Hit::Save).w > 0 { 32 } else { 0 };
+                let about = if self.place(Hit::About).w + self.place(Hit::Save).w + self.place(Hit::Love).w > 0 { 32 } else { 0 };
                 self.rc(WIDTH - 12 - about - if hit == Hit::PlayAll { 32 } else { 66 }, 56, 32, 32)
             }
             Hit::Save if self.savable() => self.rc(WIDTH - 12 - 32, 56, 32, 32),
+            Hit::Love if self.artist_here().is_some() => self.rc(WIDTH - 12 - 32, 56, 32, 32),
             Hit::Play if self.mini() => self.rc(WIDTH - 90, y + 11, 34, 34),
             Hit::Next if self.mini() => self.rc(WIDTH - 54, y + 11, 34, 34),
             Hit::Mini if self.mini() => self.rc(8, y, WIDTH - 16, MINI),
@@ -1137,7 +1158,7 @@ impl App {
         if let Some(m) = &self.menu {
             return (0..m.items.len()).map(Item).find(|&h| self.place(h).has(x, y)).unwrap_or(Shade);
         }
-        let controls = [Toast, Clear, Field, Home, Library, More, Quit, Back, PlayAll, MixAll, About, Save, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, Words, AddTo, Shuffle, Repeat, Mini];
+        let controls = [Toast, Clear, Field, Home, Library, More, Quit, Back, PlayAll, MixAll, About, Save, Love, Like, Prev, Play, Next, Queue, Bar, Mute, Volume, Words, AddTo, Shuffle, Repeat, Mini];
         let names = self.by_spots.borrow();
         if let Some(h) = controls.into_iter().chain(names.iter().map(|s| s.0)).find(|&h| self.place(h).has(x, y)) {
             return h;
@@ -2324,7 +2345,7 @@ impl App {
         }
         // The second click counts too on buttons like Next, unless it would land on something
         // else than the first.
-        self.once = matches!(hit, Hit::Row(_) | Hit::Item(_) | Hit::Heart(_) | Hit::Like) || self.hit(x, y) != hit;
+        self.once = matches!(hit, Hit::Row(_) | Hit::Item(_) | Hit::Heart(_) | Hit::Like | Hit::Love) || self.hit(x, y) != hit;
     }
 
     fn click(&mut self, hit: Hit, x: i32, y: i32) {
@@ -2396,12 +2417,21 @@ impl App {
                 }
             }
             Hit::Save => self.save_shelf(),
+            Hit::Love => {
+                if let Some(card) = self.artist_here().cloned() {
+                    self.love(card);
+                }
+            }
             Hit::Face(i) => {
-                if let Some(card) = self.history.faces(MANY_FACES).get(i).cloned() {
-                    self.show_shelf(Kind::Artist, self.history.who(card));
+                if let Some(card) = self.faces().get(i).cloned() {
+                    let card = if self.page == Page::Library { card } else { self.history.who(card) };
+                    self.show_shelf(Kind::Artist, card);
                 }
             }
             Hit::Heart(n) => {
+                if let Some(card) = self.lines().get(n).filter(|l| matches!(l, Line::Artist(_))).and_then(|l| self.card_on(*l)).cloned() {
+                    self.love(card);
+                }
                 if let Some(s) = self.lines().get(n).and_then(|l| self.song_on(*l)).cloned() {
                     self.like(s);
                 }
@@ -2436,7 +2466,11 @@ impl App {
                     self.unqueue(no);
                 }
             }
-            Hit::Empty(n) if self.lines().get(n) == Some(&Line::Lately) => self.forget(None),
+            Hit::Empty(n) if self.lines().get(n) == Some(&Line::Loved) => {
+                self.all_artists = !self.all_artists;
+                self.roll(self.scroll_to, false);
+            }
+            Hit::Empty(n) if self.lines().get(n) == Some(&Line::Lists) => self.ask_name(Naming::New(None)),
             Hit::Empty(_) => {
                 let gone = self.queue.clear();
                 self.unqueued(gone);
@@ -2501,7 +2535,7 @@ impl App {
                     self.open(Page::Songs(Place::Every(no)));
                 }
             }
-            Some(Line::Head(_) | Line::Label(_) | Line::Lately | Line::Faces) | None => {}
+            Some(Line::Head(_) | Line::Label(_) | Line::Lately | Line::Loved | Line::Lists | Line::Faces(_)) | None => {}
         }
     }
 
@@ -2641,6 +2675,7 @@ impl App {
         match hit {
             Hit::Field | Hit::Clear => true,
             Hit::Row(n) => self.lines().get(n) == Some(&Line::New),
+            Hit::Empty(n) => self.lines().get(n) == Some(&Line::Lists),
             Hit::Item(i) => self.menu.as_ref().is_some_and(|m| m.items.get(i) == Some(&Do::Rename)),
             _ => false,
         }
@@ -3102,6 +3137,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         first_artist: false,
         shelves: vec![],
         last_shelf: 0,
+        all_artists: false,
         large_art: setting::<String>(saved, "cover").is_some_and(|c| c == "big"),
         wants_words: setting(saved, "lyrics").unwrap_or(false),
         words: lyrics::Words::default(),

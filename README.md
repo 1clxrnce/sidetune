@@ -30,7 +30,7 @@ notch. Point at it and it grows into the player, move away and it shrinks again.
 <tr><td>🎨&nbsp;<b>Wears&nbsp;your&nbsp;music</b></td><td>The player is made of glass, and takes the colours of the album cover, or a colour you pick</td></tr>
 <tr><td>🎤&nbsp;<b>Sings&nbsp;along</b></td><td>Lyrics that follow the song, if YouTube Music has them. Read them on the player, or right on the notch</td></tr>
 <tr><td>📌&nbsp;<b>Goes&nbsp;where&nbsp;you&nbsp;want</b></td><td>Drag it to the left, the top or the right, anywhere along the edge, on any screen</td></tr>
-<tr><td>❤️&nbsp;<b>Keeps&nbsp;your&nbsp;music</b></td><td>Liked songs, playlists and a queue, all on your computer. No account to make</td></tr>
+<tr><td>❤️&nbsp;<b>Keeps&nbsp;your&nbsp;music</b></td><td>Liked songs and artists, playlists and a queue, all on your computer. No account to make</td></tr>
 <tr><td>🎚️&nbsp;<b>Sounds&nbsp;even</b></td><td>Quiet songs are raised to match the others, and songs can fade into each other</td></tr>
 <tr><td>🌙&nbsp;<b>Knows&nbsp;when&nbsp;to&nbsp;stop</b></td><td>A sleep timer that fades the music out</td></tr>
 <tr><td>⌨️&nbsp;<b>Comes&nbsp;when&nbsp;you&nbsp;call</b></td><td>One shortcut brings it out from any app, and the media keys work too</td></tr>
@@ -125,8 +125,8 @@ on a Mac, and the icon beside the clock is the music note in the menu bar.
 | Click an artist's name under the song playing | Go to that artist |
 | Click the microphone on the player | Show the lyrics, or the cover again. Click a line to go there |
 | Click the arrows in the bottom corners of the song's page | Shuffle; repeat the list, or only this song |
-| Click a heart | Like the song, or stop liking it |
-| Click the books at the top | Open your library: liked songs, what you played last, and playlists |
+| Click a heart | Like the song or the artist, or stop liking them |
+| Click the books at the top | Open your library: liked songs, what you played last, the artists you like, and playlists |
 | Click the list beside the song's controls | See the queue |
 | Click the small player at the bottom | Go back to the song playing |
 | Drag an empty part of the player | Move it along the edge, or to another edge or screen |
@@ -213,7 +213,7 @@ songs or so are shown.
 
 The last 50 songs you played are listed too, once you've heard half a minute or half of the song. That
 list is only on your PC, in `%APPDATA%\SideTune\history.json`. Right-click a song to take it
-out, or click Clear to empty the list.
+out. To empty the list, open it in your library and click ⋯.
 
 </details>
 
@@ -301,7 +301,7 @@ To publish a version, raise it in `Cargo.toml` and push a tag with the same numb
 - `src/stream.rs` downloads the song into memory while it plays. Music is never saved to disk.
 - `src/voice.rs` makes songs about equally loud, and fades them in and out.
 - `src/queue.rs` decides what plays next.
-- `src/library.rs` keeps the liked songs and playlists, `src/history.rs` what you played last,
+- `src/library.rs` keeps the liked songs, artists and playlists, `src/history.rs` what you played last,
   and `src/session.rs` where you left off.
 - `src/setup.rs` installs and removes the app on Windows, and `src/update.rs` gets newer versions.
 - `src/media.rs` tells Windows what plays, and gets the media keys from it.

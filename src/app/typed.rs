@@ -148,13 +148,23 @@ impl App {
         if self.history.is_empty() {
             return vec![];
         }
-        let faces = (!self.history.faces(1).is_empty()).then_some(Line::Faces);
+        let faces = (!self.history.faces(1).is_empty()).then_some(Line::Faces(0));
         [Line::Lately].into_iter().chain(faces).chain((0..self.history.songs.len()).map(Line::Song)).collect()
+    }
+
+    /// The artists whose pictures are on this page: the latest, or those the user likes.
+    pub(super) fn faces(&self) -> Vec<Card> {
+        if self.page == Page::Library { self.library.artists.clone() } else { self.history.faces(MANY_FACES) }
+    }
+
+    /// Those on one of the lines with pictures, by their place on the page.
+    pub(super) fn faces_on(&self, line: usize) -> Vec<(usize, Card)> {
+        self.faces().into_iter().enumerate().skip(line * MANY_FACES).take(MANY_FACES).collect()
     }
 
     /// Where artist `i` is on their line, which is at `r`.
     pub(super) fn face(&self, i: usize, r: Rc) -> Rc {
-        let (i, n) = (i as i32, MANY_FACES as i32);
+        let (i, n) = ((i % MANY_FACES) as i32, MANY_FACES as i32);
         Rc { x: r.x + r.w * i / n, w: r.w / n, ..r }
     }
 

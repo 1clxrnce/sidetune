@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::yt::{self, Song};
+use crate::yt::{self, Card, Song};
 
 const LONGEST_NAME: usize = 60;
 
@@ -34,6 +34,8 @@ pub struct Library {
     /// The newest first.
     pub liked: Vec<Song>,
     pub playlists: Vec<Playlist>,
+    /// The artists the user likes, the newest first.
+    pub artists: Vec<Card>,
     #[serde(skip)]
     file: Option<PathBuf>,
     #[serde(skip)]
@@ -96,6 +98,8 @@ pub fn from_backup(text: &[u8]) -> Option<Library> {
         // The file may come from anyone, so it can't make the app open just any address.
         songs.iter_mut().filter(|s| !yt::is_cover(&s.thumb)).for_each(|s| s.thumb.clear());
     }
+    l.artists.retain(|a| yt::is_artist(&a.id) && !a.name.is_empty());
+    l.artists.iter_mut().filter(|a| !yt::is_cover(&a.thumb)).for_each(|a| a.thumb.clear());
     (!l.is_empty()).then_some(l)
 }
 
@@ -105,6 +109,14 @@ fn add_missing(to: &mut Vec<Song>, songs: Vec<Song>) -> usize {
     let was = to.len();
     to.extend(songs.into_iter().filter(|s| have.insert(s.id.clone())));
     to.len() - was
+}
+
+/// How many songs, playlists and artists a backup has brought.
+#[derive(Debug, Default, PartialEq)]
+pub struct Added {
+    pub songs: usize,
+    pub lists: usize,
+    pub artists: usize,
 }
 
 /// A smaller file beside the library. Nothing much is lost if it's deleted.
@@ -179,6 +191,7 @@ impl Library {
             p.songs.retain(|s| !s.id.is_empty());
         }
         library.liked.retain(|s| !s.id.is_empty());
+        library.artists.retain(|a| !a.id.is_empty());
         library.last_no = library.playlists.len() as u32;
         (library, trouble)
     }
@@ -218,9 +231,9 @@ impl Library {
         serde_json::to_vec(self).unwrap_or_default()
     }
 
-    /// Adds what's in a backup, and says how many songs and playlists are new. Nothing that's
+    /// Adds what's in a backup, and says how much of it is new. Nothing that's
     /// here is taken away or moved.
-    pub fn merge(&mut self, other: Library) -> (usize, usize) {
+    pub fn merge(&mut self, other: Library) -> Added {
         let (mut songs, mut lists) = (add_missing(&mut self.liked, other.liked), 0);
         for p in other.playlists {
             let same = self.playlists.iter().find(|o| o.name.to_lowercase() == p.name.to_lowercase()).map(|o| o.no);
@@ -230,7 +243,13 @@ impl Library {
             });
             songs += self.playlist_mut(no).map_or(0, |o| add_missing(&mut o.songs, p.songs));
         }
-        (songs, lists)
+        let had = self.artists.len();
+        for a in other.artists {
+            if !self.loves(&a.id) {
+                self.artists.push(a);
+            }
+        }
+        Added { songs, lists, artists: self.artists.len() - had }
     }
 
     /// Nothing can be saved, because the file couldn't be opened.
@@ -239,7 +258,7 @@ impl Library {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.liked.is_empty() && self.playlists.is_empty()
+        self.liked.is_empty() && self.playlists.is_empty() && self.artists.is_empty()
     }
 
     /// It's known now who this song is by, one by one.
@@ -259,6 +278,20 @@ impl Library {
             None => self.liked.insert(0, song.clone()),
         }
         place
+    }
+
+    /// The user likes the artist with this page.
+    pub fn loves(&self, id: &str) -> bool {
+        self.artists.iter().any(|a| a.id == id)
+    }
+
+    /// Likes an artist, or stops liking them.
+    pub fn love(&mut self, artist: &Card) {
+        let had = self.artists.len();
+        self.artists.retain(|a| a.id != artist.id);
+        if self.artists.len() == had && !artist.id.is_empty() {
+            self.artists.insert(0, artist.clone());
+        }
     }
 
     pub fn playlist(&self, no: u32) -> Option<&Playlist> {
@@ -328,6 +361,26 @@ mod tests {
         Song { id: id.into(), title: format!("Tíťle {id} \"★\""), artist: "Someone & Co".into(), secs: 200, thumb: format!("https://x/{id}=w60"), ..Song::default() }
     }
 
+    fn artist(id: &str) -> Card {
+        Card { id: id.into(), name: format!("Artist {id}"), about: "7M listeners a month".into(), thumb: "https://yt3.googleusercontent.com/a=w60".into() }
+    }
+
+    #[test]
+    fn an_artist_is_liked_once() {
+        let mut l = Library::default();
+        assert!(l.is_empty() && !l.loves("a"));
+        ["a", "b"].iter().for_each(|a| l.love(&artist(a)));
+        assert!(!l.is_empty() && l.artists == ["b", "a"].map(artist));
+        // Again takes it back. One without a page can't be found again, so it isn't kept.
+        l.love(&artist("b"));
+        l.love(&artist(""));
+        assert!(l.loves("a") && !l.loves("b") && l.artists.len() == 1);
+        // Another's file can't bring any address, and older ones have no artists.
+        let odd = from_backup(br#"{"artists":[{"id":"UCa_-1","name":"A","thumb":"https://evil.example/x"},{"id":"../x","name":"B"},{"id":"UCb"}]}"#).unwrap();
+        assert!(odd.artists.len() == 1 && odd.artists[0].thumb.is_empty() && odd.artists[0].name == "A");
+        assert!(from_backup(br#"{"liked":[{"id":"song-000001"}],"playlists":[]}"#).unwrap().artists.is_empty());
+    }
+
     #[test]
     fn a_backup_only_adds() {
         let s = |n: u32| Song { id: format!("song-{n:06}"), thumb: "https://lh3.googleusercontent.com/a=w60".into(), ..song("x") };
@@ -335,19 +388,22 @@ mod tests {
         (1..=3).for_each(|n| _ = old.like(&s(n)));
         let (a, b) = (old.create("Road"), old.create("Sleep"));
         assert!(old.add(a, s(1)) && old.add(a, s(4)) && old.add(b, s(5)));
+        ["a", "b"].iter().for_each(|a| old.love(&artist(a)));
         let file = old.backup();
 
         // On another PC, with some of it there already.
         let mut new = Library::default();
+        new.love(&artist("b"));
         new.like(&s(9));
         new.like(&s(2));
         let road = new.create("road");
         assert!(new.add(road, s(7)) && new.add(road, s(4)));
-        assert_eq!(new.merge(from_backup(&file).unwrap()), (4, 1));
+        assert_eq!(new.merge(from_backup(&file).unwrap()), Added { songs: 4, lists: 1, artists: 1 });
         assert_eq!(new.liked, [2, 9, 3, 1].map(s));
         assert_eq!(new.playlist(road).unwrap().songs, [7, 4, 1].map(s));
         assert_eq!((new.playlists.len(), new.playlists[1].name.as_str(), &new.playlists[1].songs), (2, "Sleep", &vec![s(5)]));
-        assert_eq!(new.merge(from_backup(&file).unwrap()), (0, 0));
+        assert_eq!(new.artists, ["b", "a"].map(artist));
+        assert_eq!(new.merge(from_backup(&file).unwrap()), Added::default());
 
         for bad in ["", "hello", "[]", "{}", r#"{"liked":[]}"#, r#"{"liked":[{"id":"../x"}]}"#, r#"{"liked":7}"#] {
             assert!(from_backup(bad.as_bytes()).is_none(), "{bad}");
@@ -384,11 +440,13 @@ mod tests {
         let study = l.create("  Study ");
         assert!(l.add(study, song("a")) && l.add(study, song("c")) && !l.add(study, song("a")));
         l.create("Área 51 🎧");
+        l.love(&artist("a"));
         assert!(save(&mut l));
         let (again, trouble) = Library::open(Some(file.clone()));
         assert!(trouble.is_none() && again.likes("a") && again.likes("b") && !again.likes("c"));
         assert_eq!(again.liked, [song("b"), song("a")]);
         assert_eq!(again.playlists, l.playlists);
+        assert_eq!(again.artists, [artist("a")]);
         assert_eq!(again.playlist(1).unwrap().songs, [song("a"), song("c")]);
         gone(&file);
     }

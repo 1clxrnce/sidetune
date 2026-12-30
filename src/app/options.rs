@@ -457,7 +457,7 @@ impl App {
                 Opt::Head(name) => {
                     let line = Rc { x: r.x + self.px(12), w: r.w - self.px(24), y: r.y + self.px(3), h: r.h - self.px(3) };
                     let (more, color) = self.at_heading(name);
-                    c.text(name, line, f.small, dim, Align::Left);
+                    c.text(name, line, f.text, TEXT, Align::Left);
                     c.text(&more, line, f.small, color, Align::Right);
                     continue;
                 }

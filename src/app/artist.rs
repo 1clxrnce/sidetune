@@ -275,6 +275,19 @@ impl App {
         self.tell("Saved to your library".into(), None);
     }
 
+    /// The artist whose page this is, now that it's here.
+    pub(super) fn artist_here(&self) -> Option<&Card> {
+        let s = self.open_shelf().filter(|s| s.kind == Kind::Artist && !s.loading && s.trouble.is_none())?;
+        Some(&s.page.card).filter(|c| !c.id.is_empty())
+    }
+
+    /// Likes an artist, or stops liking them.
+    pub(super) fn love(&mut self, artist: Card) {
+        self.library.love(&artist);
+        self.keep();
+        self.redraw();
+    }
+
     /// The artist or album on a line.
     pub(super) fn card_on(&self, line: Line) -> Option<&Card> {
         match line {

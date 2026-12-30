@@ -497,6 +497,11 @@ pub fn is_id(id: &str) -> bool {
     id.len() == 11 && letters(&id)
 }
 
+/// The id of an artist's page.
+pub fn is_artist(id: &str) -> bool {
+    !id.is_empty() && id.len() < 60 && letters(&id)
+}
+
 /// Only letters and numbers, and what else ids have.
 fn letters(id: &&str) -> bool {
     id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')

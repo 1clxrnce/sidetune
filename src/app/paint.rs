@@ -140,18 +140,22 @@ impl App {
         self.icon(c, Hit::Quit, "\u{e8bb}", f.icon_small, dim);
         if let Some((title, more)) = self.title() {
             self.icon(c, Hit::Back, "\u{e72b}", f.icon_small, dim);
-            let lines = if more.is_empty() { [54, 0] } else { [47, 65] };
-            let mut x = 48;
+            let lines = if more.is_empty() { [54, 0] } else { [46, 66] };
+            // (The library is one of the places above, so nothing leads back from it.)
+            let mut x = if self.place(Hit::Back).w > 0 { 48 } else { 16 };
             if let Some(s) = self.open_shelf().filter(|s| s.kind() != Kind::List) {
                 let r = self.rc(46, 53, THUMB, THUMB);
                 self.paint_cover(c, r, if s.kind() == Kind::Artist { r.w as f32 / 2.0 } else { self.px(8) as f32 }, self.covers.get(&s.card().thumb));
                 x += 46;
             }
             // Up to the first button.
-            let end = [Hit::About, Hit::Save, Hit::PlayAll, Hit::MixAll].map(|h| self.place(h)).into_iter().filter(|r| r.w > 0).map(|r| r.x).min().unwrap_or(self.px(WIDTH - 14));
+            let end = [Hit::About, Hit::Save, Hit::Love, Hit::PlayAll, Hit::MixAll].map(|h| self.place(h)).into_iter().filter(|r| r.w > 0).map(|r| r.x).min().unwrap_or(self.px(WIDTH - 14));
             let line = |y| Rc { w: end - self.px(x + 4), ..self.rc(x, y, 0, 36) };
-            c.text(&title, line(lines[0]), f.bold, TEXT, Align::Left);
-            c.text(&more, line(lines[1]), f.small, dim, Align::Left);
+            // (Beside many buttons, a long name is smaller.)
+            let font = if c.width(&title, f.title) > line(0).w { f.bold } else { f.title };
+            c.text(&title, line(lines[0]), font, TEXT, Align::Left);
+            let more = if self.artist_here().is_some() { more.trim_end_matches(" a month") } else { &more };
+            c.text(more, line(lines[1]), f.small, dim, Align::Left);
             self.icon(c, Hit::MixAll, SHUFFLE, f.icon, dim);
             let play = self.place(Hit::PlayAll);
             if play.w > 0 {
@@ -160,6 +164,9 @@ impl App {
                 c.play(play, self.px(12) as f32, INK);
             }
             self.icon(c, Hit::About, "\u{e712}", f.icon, dim);
+            if let Some(card) = self.artist_here() {
+                self.paint_heart(c, Hit::Love, self.place(Hit::Love), self.library.loves(&card.id));
+            }
             if self.savable() {
                 let (icon, color) = if self.has_saved() { ("\u{e73e}", self.look.accent) } else { ("\u{e710}", dim) };
                 self.icon(c, Hit::Save, icon, f.icon, color);
@@ -263,7 +270,7 @@ impl App {
         self.paint_play(c, play, 18, INK);
 
         self.icon(c, Hit::Queue, "\u{e90b}", f.icon, if self.queue.next().iter().any(|e| e.why == Why::Added) { self.look.accent } else { dim });
-        self.paint_heart(c, Hit::Like, self.place(Hit::Like), song);
+        self.paint_heart(c, Hit::Like, self.place(Hit::Like), self.library.likes(&song.id));
         self.icon(c, Hit::Words, "\u{e720}", f.icon, if self.wants_words { self.look.accent } else { dim });
         self.icon(c, Hit::AddTo, "\u{ecc8}", f.icon, dim);
         self.icon(c, Hit::Shuffle, SHUFFLE, f.icon, if self.queue.shuffle { self.look.accent } else { dim });
@@ -273,11 +280,11 @@ impl App {
         self.slider(c, Hit::Volume, if self.muted { 0.0 } else { self.volume }, draw::mix(dim, WHITE, 0.4));
     }
 
-    fn paint_heart(&self, c: &mut Canvas, hit: Hit, r: Rc, song: &Song) {
+    fn paint_heart(&self, c: &mut Canvas, hit: Hit, r: Rc, liked: bool) {
         if self.hover == hit {
             c.round(r, r.h as f32 / 2.0, WHITE, 0.12);
         }
-        let (icon, color) = if self.library.likes(&song.id) { ("\u{eb52}", self.look.accent) } else { ("\u{eb51}", if self.hover == hit { TEXT } else { self.look.dim }) };
+        let (icon, color) = if liked { ("\u{eb52}", self.look.accent) } else { ("\u{eb51}", if self.hover == hit { TEXT } else { self.look.dim }) };
         c.text(icon, r, self.fonts.icon, color, Align::Center);
     }
 
@@ -382,8 +389,8 @@ impl App {
             if r.y >= area.y + area.h {
                 break;
             }
-            if line == Line::Faces {
-                self.paint_faces(c, r);
+            if let Line::Faces(l) = line {
+                self.paint_faces(c, l, r);
             } else if line.heading() {
                 self.paint_heading(c, n, r, line);
             } else if !self.lift.as_ref().is_some_and(|l| l.moving && self.added_on(line).is_some_and(|e| e.no == l.no)) {
@@ -394,9 +401,19 @@ impl App {
                 match line {
                     Line::Hint(i) => self.paint_hint(c, i, r),
                     Line::Liked | Line::Recent | Line::Playlist(_) | Line::New => self.paint_place(c, n, line, r, on),
-                    Line::Artist(_) | Line::Album(_) | Line::Every => self.paint_way(c, line, r),
+                    Line::Artist(_) | Line::Album(_) | Line::Every => self.paint_way(c, n, line, r, on),
                     _ => self.paint_row(c, n, line, r, on),
                 }
+            }
+        }
+        // Songs fade away where the list goes on.
+        let (soft, end) = (self.px(26), self.scroll_end());
+        let fade = |left: f32| (left / self.px(20) as f32).clamp(0.0, 1.0);
+        for (left, y, down) in [(self.scroll, area.y, false), (end - self.scroll, area.y + area.h - soft, true)] {
+            let much = fade(left);
+            if much > 0.0 {
+                let at = move |y: i32| (if down { y + 1 } else { soft - y }) as f32 / soft as f32;
+                c.veil(Rc { y, h: soft, ..area }, &self.look.back, |y| much * at(y));
             }
         }
         if let Some(l) = self.lift.as_ref().filter(|l| l.moving)
@@ -407,7 +424,6 @@ impl App {
             self.paint_row(c, n, line, r, true);
         }
         c.clip(None);
-        let end = self.scroll_end();
         if end > 0.0 {
             let all = area.h as f32 + end;
             let h = ((area.h as f32 * area.h as f32 / all) as i32).max(self.px(24));
@@ -430,21 +446,32 @@ impl App {
             Line::Head(Why::Playlist) => format!("Next from {}", self.queue.from),
             Line::Label(text) => text.into(),
             Line::Lately => "Recently played".into(),
+            Line::Loved => "Artists".into(),
+            Line::Lists => "Playlists".into(),
             _ => "Similar songs".into(),
         };
-        let (f, line) = (self.fonts.small, Rc { x: r.x + self.px(8), y: r.y + self.px(3), w: r.w - self.px(70), h: self.px(24) });
-        c.text(&text, line, f, self.look.dim, Align::Left);
+        // (They stand out from what's under them, and that doesn't from its neighbours.)
+        let f = &self.fonts;
+        let page = heading == Line::Lately;
+        let line = Rc { x: r.x + self.px(8), y: r.y + self.px(if page { 0 } else { 4 }), w: r.w - self.px(70), h: r.h - self.px(6) };
+        c.text(&text, line, if page { f.title } else { f.bold }, TEXT, Align::Left);
         for (hit, r) in self.buttons(n, heading, r) {
             if self.hover == hit {
                 c.round(r, r.h as f32 / 2.0, WHITE, 0.12);
             }
-            c.text("Clear", r, f, self.look.accent, Align::Center);
+            let (what, font) = match heading {
+                Line::Lists => ("\u{e710}", f.icon),
+                Line::Loved if self.all_artists => ("Show less", f.small),
+                Line::Loved => ("Show all", f.small),
+                _ => ("Clear", f.small),
+            };
+            c.text(what, r, font, if self.hover == hit { TEXT } else { self.look.dim }, Align::Center);
         }
     }
 
-    /// The artists played lately.
-    fn paint_faces(&self, c: &mut Canvas, r: Rc) {
-        for (i, card) in self.history.faces(MANY_FACES).iter().enumerate() {
+    /// A line of artists.
+    fn paint_faces(&self, c: &mut Canvas, line: usize, r: Rc) {
+        for (i, card) in self.faces_on(line) {
             let (r, on, size) = (self.face(i, r), self.hover == Hit::Face(i), self.px(FACE));
             let at = Rc { x: r.x + (r.w - size) / 2, y: r.y + self.px(6), w: size, h: size };
             if on {
@@ -464,7 +491,7 @@ impl App {
     }
 
     /// A line that leads to another page: an artist, an album, or all songs of an artist.
-    fn paint_way(&self, c: &mut Canvas, line: Line, r: Rc) {
+    fn paint_way(&self, c: &mut Canvas, n: usize, line: Line, r: Rc, on: bool) {
         let (f, dim) = (&self.fonts, self.look.dim);
         let tile = Rc { x: r.x + self.px(8), ..r.middle(self.px(THUMB)) };
         let x = tile.x + tile.w + self.px(12);
@@ -473,7 +500,7 @@ impl App {
             let artist = matches!(line, Line::Artist(_));
             self.paint_cover(c, tile, if artist { tile.w as f32 / 2.0 } else { self.px(8) as f32 }, self.covers.get(&card.thumb));
             let about = if !artist { card.about.clone() } else if card.about.is_empty() { "Artist".into() } else { format!("Artist · {}", card.about) };
-            c.text(&card.name, Rc { x, y: r.y + self.px(6), w, h: self.px(20) }, f.bold, TEXT, Align::Left);
+            c.text(&card.name, Rc { x, y: r.y + self.px(6), w, h: self.px(20) }, f.text, TEXT, Align::Left);
             c.text(&about, Rc { x, y: r.y + self.px(25), w, h: self.px(18) }, f.small, dim, Align::Left);
         } else {
             c.round(tile, self.px(8) as f32, WHITE, 0.08);
@@ -482,9 +509,12 @@ impl App {
                 Some(s) if !s.more => format!("All {}", count(s.songs().len())),
                 _ => "All songs".into(),
             };
-            c.text(&text, Rc { x, w, ..r }, f.bold, TEXT, Align::Left);
+            c.text(&text, Rc { x, w, ..r }, f.text, TEXT, Align::Left);
         }
-        c.text("\u{e76c}", Rc { x: r.x + r.w - self.px(30), w: self.px(20), ..r }, f.icon_small, dim, Align::Center);
+        match (self.buttons(n, line, r).first(), self.card_on(line)) {
+            (Some(&(hit, b)), Some(card)) if on => self.paint_heart(c, hit, b, self.library.loves(&card.id)),
+            _ => c.text("\u{e76c}", Rc { x: r.x + r.w - self.px(30), w: self.px(20), ..r }, f.icon_small, dim, Align::Center),
+        }
     }
 
     /// A line that isn't a song: the liked songs, a playlist, or "New playlist".
@@ -495,7 +525,7 @@ impl App {
         let x = tile.x + tile.w + self.px(12);
         let w = r.x + r.w - self.px(42) - x;
         let two = |c: &mut Canvas, name: &str, more: &str| {
-            c.text(name, Rc { x, y: r.y + self.px(6), w, h: self.px(20) }, f.bold, TEXT, Align::Left);
+            c.text(name, Rc { x, y: r.y + self.px(6), w, h: self.px(20) }, f.text, TEXT, Align::Left);
             c.text(more, Rc { x, y: r.y + self.px(25), w, h: self.px(18) }, f.small, dim, Align::Left);
         };
         match line {
@@ -506,7 +536,7 @@ impl App {
             }
             Line::Recent => {
                 c.round(tile, radius, WHITE, 0.08);
-                c.text("\u{e81c}", tile, f.icon, accent, Align::Center);
+                c.text("\u{e81c}", tile, f.icon, dim, Align::Center);
                 two(c, "Recently played", &count(self.history.songs.len()));
             }
             Line::Playlist(no) => {
@@ -525,8 +555,8 @@ impl App {
             }
             _ => {
                 c.round(tile, radius, WHITE, 0.08);
-                c.text("\u{e710}", tile, f.icon, accent, Align::Center);
-                c.text("New playlist", Rc { x, w, ..r }, f.bold, TEXT, Align::Left);
+                c.text("\u{e710}", tile, f.icon, dim, Align::Center);
+                c.text("New playlist", Rc { x, w, ..r }, f.text, TEXT, Align::Left);
             }
         }
         for (hit, b) in self.buttons(n, line, r) {
@@ -559,13 +589,15 @@ impl App {
             c.round(thumb, radius, 0, 0.5);
             if playing { self.paint_play_bars(c, thumb) } else { c.play(thumb, self.px(15) as f32, WHITE) }
         }
-        let mut end = r.x + r.w - self.px(52);
+        // (What was played lately only says what it was.)
+        let timed = s.secs > 0 && !self.lately();
+        let mut end = r.x + r.w - self.px(if timed || on { 52 } else { 12 });
         for (hit, b) in self.buttons(n, line, r) {
             let icon = match hit {
                 Hit::Drop(_) => "\u{e711}",
                 Hit::Dots(_) if on => "\u{e712}",
-                Hit::Heart(_) if on || self.library.likes(&s.id) => {
-                    self.paint_heart(c, hit, b, s);
+                Hit::Heart(_) if on => {
+                    self.paint_heart(c, hit, b, self.library.likes(&s.id));
                     end = end.min(b.x);
                     continue;
                 }
@@ -577,11 +609,11 @@ impl App {
             c.text(icon, b, if icon == "\u{e711}" { f.icon_small } else { f.icon }, if self.hover == hit { TEXT } else { dim }, Align::Center);
             end = end.min(b.x - self.px(2));
         }
-        if !on && !added && s.secs > 0 {
+        if !on && !added && timed {
             c.text(&clock(s.secs.into()), Rc { x: r.x + r.w - self.px(56), w: self.px(46), ..r }, f.small, dim, Align::Right);
         }
         let x = thumb.x + thumb.w + self.px(12);
-        c.text(&s.title, Rc { x, y: r.y + self.px(6), w: end - x, h: self.px(20) }, f.bold, if playing { self.look.accent } else { TEXT }, Align::Left);
+        c.text(&s.title, Rc { x, y: r.y + self.px(6), w: end - x, h: self.px(20) }, if playing { f.bold } else { f.text }, TEXT, Align::Left);
         c.text(&s.artist, Rc { x, y: r.y + self.px(25), w: end - x, h: self.px(18) }, f.small, dim, Align::Left);
     }
 
