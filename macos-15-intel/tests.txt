@@ -1,32 +1,34 @@
    Compiling sidetune v0.19.0 (/Users/runner/work/sidetune/sidetune)
-    Finished `release` profile [optimized] target(s) in 1m 12s
+    Finished `release` profile [optimized] target(s) in 1m 38s
      Running unittests src/main.rs (target/release/build/sidetune/7a4d6aca6028348f/out/sidetune-7a4d6aca6028348f)
 
-running 58 tests
+running 60 tests
 test app::color::tests::a_color_is_kept_as_it_was ... ok
 test app::artist::tests::every_name_is_a_link ... ok
-test app::color::tests::black_is_black_and_can_be_read ... ok
 test app::edge::tests::long_titles_lose_what_was_added ... ok
+test app::color::tests::black_is_black_and_can_be_read ... ok
+test app::files::tests::says_what_was_added ... ok
 test app::lyrics::tests::long_verses_are_broken ... ok
 test app::lyrics::tests::no_word_is_left_over ... ok
 test app::lyrics::tests::the_notch_gets_parts_that_fit ... ok
 test app::tests::docks_where_it_is_dropped ... ok
 test app::tests::leaves_only_when_the_mouse_is_really_away ... ok
-test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
 test app::tests::older_settings_still_say_if_its_glass ... ok
-test app::tests::reads_settings_of_older_versions ... ok
+test app::tests::covers_come_three_at_a_time_and_old_ones_go ... ok
 test draw::tests::a_see_through_picture_looks_the_same_in_front_of_the_dark ... ok
+test app::tests::reads_settings_of_older_versions ... ok
 test draw::tests::accent_follows_the_cover ... ok
 test draw::tests::colors_come_back_from_their_hue ... ok
 test glass::tests::notices_changes_around_it_but_not_itself ... ok
 test glass::tests::shows_what_is_behind_it ... ok
-test draw::tests::text_stays_readable_on_any_cover ... ok
 test app::color::tests::text_can_be_read_on_a_large_cover ... ok
+test draw::tests::text_stays_readable_on_any_cover ... ok
 test glass::tests::the_notch_stays_readable_and_calms_down ... ok
 test history::tests::keeps_the_latest_songs_once ... ok
 test history::tests::shows_each_artist_once_and_learns_who_they_are ... ok
 test library::tests::a_backup_only_adds ... ok
 test library::tests::a_damaged_file_is_kept_and_the_copy_used ... ok
+test library::tests::an_artist_is_liked_once ... ok
 test library::tests::comes_back_as_it_was ... ok
 test library::tests::names_numbers_and_likes ... ok
 test library::tests::reads_files_of_other_versions ... ok
@@ -62,5 +64,5 @@ test library::tests::what_cant_be_opened_isnt_overwritten ... ok
 test notch::tests::its_picture_is_what_windows_wants ... ok
 test glass::tests::text_stays_readable_on_any_glass ... ok
 
-test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 5.99s
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 9.36s
 
