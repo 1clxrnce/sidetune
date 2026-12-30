@@ -649,8 +649,10 @@ struct App {
     gone: Option<Instant>,
     /// The window that had the keyboard before the panel.
     before: HWND,
-    /// Something is full screen.
+    /// Something is full screen, and SideTune steps aside for that.
     hidden: bool,
+    /// It doesn't step aside, but stays in front.
+    over_full: bool,
     panel_on: bool,
     tab_on: bool,
 
@@ -2850,12 +2852,21 @@ impl App {
         self.save();
     }
 
-    /// Steps aside for full-screen videos and games.
+    /// Steps aside for full-screen videos and games, or stays in front of them.
     fn check_fullscreen(&mut self) {
         let full = side::full_screen(self.monitor);
-        if full != self.hidden {
-            self.hidden = full;
+        let hidden = full && !self.over_full;
+        if hidden != self.hidden {
+            self.hidden = hidden;
             self.sync();
+        }
+        if full && self.over_full {
+            // Games like to put themselves in front, again and again. (The notch comes last: it's above the panel.)
+            for (window, on) in [(self.hwnd, self.panel_on), (self.tab, self.tab_on)] {
+                if on {
+                    unsafe { _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE) };
+                }
+            }
         }
     }
 
@@ -2928,7 +2939,7 @@ impl App {
         let glass = if self.wants_glass { Strength::NAMES[self.strength as usize] } else { "off" };
         if let Some(p) = settings_path() {
             let color = self.theme.map_or("cover".into(), |c| format!("{c:06x}"));
-            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\nblack={}\ncolor={color}\ncover={}\nlyrics={}\nnotchlyrics={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, self.black, if self.large_art { "big" } else { "small" }, self.wants_words, self.sings);
+            let s = format!("x={x}\ny={y}\nedge={edge}\ntop={}\nleft={}\nnotch={}\nstyle={style}\nglass={glass}\nglassnotch={}\nshortcut={}\nsuggest={}\npinned={}\nvolume={:.2}\neven={}\nsmooth={}\nlight={}\nblack={}\ncolor={color}\ncover={}\nlyrics={}\nnotchlyrics={}\nfullscreen={}\n", self.top, self.left, self.size, self.glass_notch, self.wants_keys, self.suggests, self.pinned, self.volume, self.even.load(Relaxed), self.smooth, self.light, self.black, if self.large_art { "big" } else { "small" }, self.wants_words, self.sings, self.over_full);
             _ = std::fs::write(p, s);
         }
     }
@@ -3147,6 +3158,7 @@ fn begin(win: Windows, saved: &str, quiet: bool) {
         wants_words: setting(saved, "lyrics").unwrap_or(false),
         words: lyrics::Words::default(),
         sings: setting(saved, "notchlyrics").unwrap_or(false),
+        over_full: setting(saved, "fullscreen").unwrap_or(true),
         singing: None,
         by_spots: RefCell::default(),
         searching: false,

@@ -800,7 +800,7 @@ fn sheet(mtm: MainThreadMarker, tab: bool, views: &[&NSView]) -> Retained<Sheet>
     w.setHidesOnDeactivate(false);
     // (The notch lies on the menu bar.)
     w.setLevel(if tab { NSStatusWindowLevel } else { NSFloatingWindowLevel });
-    w.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle);
+    w.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle);
     w.setAnimationBehavior(NSWindowAnimationBehavior::None);
     w.setOpaque(false);
     w.setBackgroundColor(Some(&NSColor::clearColor()));

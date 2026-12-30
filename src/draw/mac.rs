@@ -65,6 +65,7 @@ fn symbol(icon: char) -> Option<&'static str> {
         '\u{e712}' => "ellipsis",
         '\u{e713}' => "gearshape",
         '\u{e718}' => "pin",
+        '\u{e7fc}' => "gamecontroller",
         '\u{e71b}' => "link",
         '\u{e720}' => "mic",
         '\u{e721}' => "magnifyingglass",

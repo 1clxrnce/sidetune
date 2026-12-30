@@ -212,7 +212,12 @@ glassnotch=true"
     if [ $glass = medium ]; then ./hand move s 200 300; sleep 2; shot 42-glass-notch; fi
     wait $!; quit
   done
-  start full "edge=right"; ./hand move s 200 300; sleep 5; ./hand full 9 & sleep 4.5
+  # In front of a full screen, and away from it if that's switched off.
+  start over "edge=right"; ./hand move s 200 300; sleep 5; ./hand full 13 & sleep 4.5
+  echo "full screen: the notch is there"; ./hand windows; shot 46-over-full; ./hand move n 0 0; sleep 2; ./hand move p 150 160; sleep .5
+  echo "and the player comes"; ./hand windows; shot 47-over-full-open; ./hand move s 200 300; sleep 8; end over; quit
+  start full "edge=right
+fullscreen=false"; ./hand move s 200 300; sleep 5; ./hand full 9 & sleep 4.5
   echo "full screen: only the icon, or nothing"; ./hand windows; ./hand bar; shot 43-full
   ./hand key 46 ca; sleep 1; echo "after the shortcut the same"; ./hand windows; shot 44-full-shortcut
   sleep 5; echo "afterwards the notch is back"; ./hand windows; shot 45-after-full; end full; quit

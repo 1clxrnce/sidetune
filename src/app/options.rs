@@ -7,6 +7,8 @@ use crate::glass::Strength;
 
 /// A line, one with only a heading, one with colours, and one of the smaller ones that explain something.
 const OPTION: i32 = 38;
+/// The same where there are many.
+const CLOSER: i32 = 36;
 const ABOVE: i32 = 24;
 const DOTS: i32 = 35;
 const NOTE: i32 = 18;
@@ -47,6 +49,8 @@ pub(super) enum Opt {
     /// What's sung, on the notch.
     Sings,
     Pin,
+    /// It stays in front of full screens.
+    OverFull,
     /// A newer version, or looking for one.
     Update,
     Autostart,
@@ -88,7 +92,7 @@ impl App {
         match group {
             Group::Look => &[Design, Head(GLASS), Glass, Cover, Swatches(0), Swatches(1), Hue],
             Group::Sound => &[Head(SLEEP_TIMER), Nap, Even, Smooth],
-            Group::Notch => &[Edge, Style, Size, GlassNotch, Sings, Pin],
+            Group::Notch => &[Edge, Style, Size, GlassNotch, Sings, OverFull, Pin],
             Group::App => &[Update, Autostart, Suggest, Light, Keys, File],
         }
     }
@@ -99,12 +103,14 @@ impl App {
     }
 
     fn option_line(&self, i: usize) -> Rc {
+        let lines = self.options();
         let tall = |o: &Opt| match o {
             Opt::Head(_) => ABOVE,
             Opt::Swatches(_) => DOTS,
+            // (So that there's room below for what they do, above the song that's playing.)
+            _ if self.page == Page::Options(Group::Notch) => CLOSER,
             _ => OPTION,
         };
-        let lines = self.options();
         self.rc(8, LIST + HEAD + 4 + lines[..i].iter().map(tall).sum::<i32>(), WIDTH - 16, lines.get(i).map_or(0, tall))
     }
 
@@ -172,6 +178,10 @@ impl App {
             Opt::GlassNotch => self.set_glass_notch(!self.glass_notch),
             Opt::Sings => self.turn_lyrics(),
             Opt::Pin => return self.pin(),
+            Opt::OverFull => {
+                self.over_full = !self.over_full;
+                self.check_fullscreen();
+            }
             Opt::Autostart => {
                 set_starts_with_windows(!self.autostart);
                 self.autostart = starts_with_windows();
@@ -406,7 +416,8 @@ impl App {
             Some(Opt::GlassNotch) if self.black => ["Not while everything is black.".into(), String::new()],
             Some(Opt::GlassNotch) if self.light => ["Not in lightweight mode.".into(), String::new()],
             Some(Opt::GlassNotch) => ["The notch is glass too, not black.".into(), String::new()],
-            Some(Opt::Sings) => ["The notch shows the line being sung,".into(), "if the song has lyrics.".into()],
+            Some(Opt::Sings) => ["Shows the line being sung, if it's known.".into(), String::new()],
+            Some(Opt::OverFull) => ["It stays on top of games and videos.".into(), String::new()],
             Some(Opt::Pin) => ["It stays when the mouse leaves.".into(), String::new()],
             Some(Opt::Suggest) => ["Shows songs while you're still typing.".into(), String::new()],
             Some(Opt::Light) => ["No glass, still bars, and less of each".into(), "song in memory.".into()],
@@ -472,6 +483,7 @@ impl App {
                 Opt::GlassNotch => ("\u{eb42}", "Glass"),
                 Opt::Sings => ("\u{e720}", "Lyrics"),
                 Opt::Pin => ("\u{e718}", "Keep player open"),
+                Opt::OverFull => ("\u{e7fc}", "Show in fullscreen"),
                 Opt::Update => ("\u{e896}", renew.as_str()),
                 Opt::Autostart => ("\u{e770}", side::AUTOSTART),
                 Opt::Suggest => ("\u{e721}", "Suggest while I type"),
@@ -503,6 +515,7 @@ impl App {
                 Opt::GlassNotch => self.paint_switch(c, r, self.glass_notch),
                 Opt::Sings => self.paint_switch(c, r, self.has_lyrics()),
                 Opt::Pin => self.paint_switch(c, r, self.pinned),
+                Opt::OverFull => self.paint_switch(c, r, self.over_full),
                 Opt::Autostart => self.paint_switch(c, r, self.autostart),
                 Opt::Suggest => self.paint_switch(c, r, self.suggests),
                 Opt::Keys => self.paint_switch(c, r, self.wants_keys),

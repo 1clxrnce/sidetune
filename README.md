@@ -160,8 +160,12 @@ read what it does.
 After a shortcut, the notch shows for a moment what it did.
 
 It stays out while you type. Opened with the icon or the keys, it waits a few seconds for
-your mouse. If you come back within ten seconds, you're still on the same page. It hides itself, notch and all,
-while something is full screen.
+your mouse. If you come back within ten seconds, you're still on the same page.
+
+It stays on top of full-screen games and videos too. If you'd rather have it leave then, click ⋯, then Notch,
+and turn "Show in fullscreen" off. A few games take the whole screen for themselves, and nothing can be shown on
+top of them: choose "borderless" or "windowed" full screen in their settings. While a game holds the mouse, open
+the player with the keyboard shortcut.
 
 The player looks like glass: it takes on the colours of whatever is behind it, on every
 page, and follows along when that changes or when you move it. While a song plays, most of
