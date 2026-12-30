@@ -1,24 +1,24 @@
 ProductName:		macOS
 ProductVersion:		15.8.3
 BuildVersion:		24H241
-layer 25 alpha 1 (1669.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (1661.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (600.0, 600.0) may post: true
 open: processor % and memory:
-3.2  20M 
-SideTune [6956]: 64-bit    Footprint: 20 MB (4096 bytes per page)
+2.5  18M 
+SideTune [3849]: 64-bit    Footprint: 18 MB (4096 bytes per page)
 used it: still running
-layer 25 alpha 1 (1669.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (1661.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (1911.0, 510.0) may post: true
-layer 25 alpha 1 (1669.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (1661.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (330.0, 35.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (480.0, 60.0) may post: true
 layer 25 alpha 1 (409.0, 0.0, 142.0, 15.0)
-layer 25 alpha 1 (1669.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (1661.0, 0.0, 28.0, 24.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (200.0, 600.0) may post: true
 moved it: still running
@@ -26,14 +26,14 @@ volume and like, before and after the shortcuts:
 volume=0.70
 volume=0.70
 "liked":[{"id":"1E2ihUl6ed4","title":"Bad Habit","artist":"Steve Lacy
-layer 25 alpha 1 (1669.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (1661.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (330.0, 35.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
-mouse (1683.0, 12.0) may post: true
+mouse (1675.0, 12.0) may post: true
 layer 25 alpha 1 (409.0, 0.0, 142.0, 15.0)
-layer 25 alpha 1 (1669.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (1661.0, 0.0, 28.0, 24.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
-mouse (1683.0, 12.0) may post: true
+mouse (1675.0, 12.0) may post: true
 after Quit, this should say gone: GONE
 x=330
 y=35
@@ -57,7 +57,7 @@ cover=small
 lyrics=false
 notchlyrics=false
 at rest: processor % and memory:
-0.2  19M+
-SideTune [8553]: 64-bit    Footprint: 19 MB (4096 bytes per page)
+0.1  19M 
+SideTune [5052]: 64-bit    Footprint: 19 MB (4096 bytes per page)
 at rest: still running
        1
