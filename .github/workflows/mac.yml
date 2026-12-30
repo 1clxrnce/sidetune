@@ -57,6 +57,7 @@ jobs:
           bash mac/try.sh glass
           bash mac/try.sh colors
           bash mac/try.sh options
+          bash mac/try.sh hearts
 
       # Headphones that come and go, for the last version and for this one.
       - name: Try the sound

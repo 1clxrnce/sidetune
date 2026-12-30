@@ -123,6 +123,21 @@ options() {
   grep -e cover= -e lyrics= "$data/settings.ini"; end "options"; quit
 }
 
+# A heart for an artist, in the search and on their page, and the artists in the library.
+hearts() {
+  said() { echo "$1: $(grep -o '"artists":.*' "$data/library.json" | grep -o '"name":"[^"]*"' | tr '\n' ' ')"; }
+  start hearts "edge=right"; ./hand move p 150 160
+  ./hand click p 100 29; sleep .5; ./hand type "steve lacy"; ./hand key 36; sleep 5
+  ./hand move p 120 83; sleep .5; shot 30-over-an-artist; ./hand click p 270 83; sleep .7; shot 31-hearted; said "after the heart"
+  ./hand click p 228 29; sleep 1.5; shot 32-library
+  ./hand click p 43 266; sleep 4; shot 33-artist
+  end "hearts"; quit
+  "$exe" >> $out/hearts.log 2>&1 & app=$!
+  sleep 4; ./hand move p 150 160; ./hand click p 228 29; sleep 1.5; shot 34-opened-again; said "opened again"
+  ./hand click p 43 266; sleep 4; ./hand click p 272 72; sleep .7; shot 35-taken-back; said "taken back"
+  end "hearts, opened again"; quit
+}
+
 # Headphones that connect while a song plays, and leave again.
 sound() {
   sw_vers -productVersion
@@ -195,6 +210,7 @@ case "$1" in
   colors) colors ;;
   sharp) look ;;
   options) options ;;
+  hearts) hearts ;;
   sound*) sound ;;
   words) words ;;
   slides*) slides "$1" ;;
