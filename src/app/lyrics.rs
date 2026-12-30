@@ -140,7 +140,7 @@ impl App {
     }
 
     pub(super) fn words_area(&self) -> Rc {
-        self.rc(0, 58, WIDTH, 206)
+        self.rc(0, 58, WIDTH, if self.large_art { 206 } else { 220 })
     }
 
     /// The button on the player.

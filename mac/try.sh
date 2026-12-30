@@ -123,6 +123,18 @@ options() {
   grep -e cover= -e lyrics= "$data/settings.ini"; end "options"; quit
 }
 
+# The player with the small cover, and the buttons under it.
+player() {
+  start player "edge=right"; ./hand move p 150 160; sleep 2; shot 24-small-cover
+  likes() { grep -o '"liked":.*"playlists"' "$data/library.json" | grep -o '"title"' | wc -l; }
+  echo "liked: $(likes)"; ./hand click p 252 306; sleep .8; echo "after the heart: $(likes)"; ./hand click p 252 306; sleep .8; echo "and again: $(likes)"
+  ./hand click p 48 370; ./hand click p 252 370; sleep .3; ./hand click p 48 410; sleep .5; shot 25-shuffle-repeat-mute
+  ./hand click p 201 370; sleep 3; shot 26-next
+  ./hand click p 188 410; sleep 4; shot 27-words; ./hand click p 188 410; sleep .5
+  ./hand click p 252 410; sleep 1; shot 28-queue
+  end "player"; quit
+}
+
 # A heart for an artist, in the search and on their page, and the artists in the library.
 hearts() {
   said() { echo "$1: $(grep -o '"artists":.*' "$data/library.json" | grep -o '"name":"[^"]*"' | tr '\n' ' ')"; }
@@ -211,6 +223,7 @@ case "$1" in
   sharp) look ;;
   options) options ;;
   hearts) hearts ;;
+  player) player ;;
   sound*) sound ;;
   words) words ;;
   slides*) slides "$1" ;;

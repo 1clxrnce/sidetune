@@ -70,6 +70,9 @@ const HEIGHT: i32 = 430;
 /// Between the open panel and the edge of the screen.
 const GAP: i32 = 10;
 const ART: i32 = 192;
+/// The small cover on the player, and where it begins.
+const SMALL_ART: i32 = 220;
+const COVER_TOP: i32 = 58;
 const THUMB: i32 = 38;
 const LIST: i32 = 58;
 /// The buttons beside the search box, and what they leave for it.
@@ -1103,6 +1106,8 @@ impl App {
             Hit::Library => self.rc(WIDTH - 12 - 3 * TOP, 16, TOP, TOP),
             Hit::More => self.rc(WIDTH - 12 - 2 * TOP, 16, TOP, TOP),
             Hit::Quit => self.rc(WIDTH - 12 - TOP, 16, TOP, TOP),
+            // With the small cover, everything ends where the cover does.
+            _ if song && !self.large_art && self.below_cover(hit).is_some() => self.below_cover(hit).unwrap_or_default(),
             Hit::Bar if song => self.rc(24, 316, WIDTH - 48, 16),
             Hit::Prev if song => self.rc(WIDTH / 2 - 24 - 18 - 40, 348, 40, 40),
             Hit::Play if song => self.rc(WIDTH / 2 - 24, 344, 48, 48),
@@ -1116,7 +1121,7 @@ impl App {
             Hit::Repeat if song => self.rc(WIDTH - 28 - 28, 394, 28, 28),
             Hit::By(_) | Hit::Artists if song && self.trouble.is_empty() => {
                 let spots = self.by_spots.borrow();
-                spots.iter().find(|s| s.0 == hit).map_or(Rc::default(), |&(_, x, w)| Rc { x: x - self.px(3), w: w + self.px(6), ..self.rc(0, 292, 0, 20) })
+                spots.iter().find(|s| s.0 == hit).map_or(Rc::default(), |&(_, x, w)| Rc { x: x - self.px(3), w: w + self.px(6), ..self.rc(0, if self.large_art { 292 } else { 306 }, 0, 20) })
             }
             Hit::Like if song => self.rc(24, 350, 36, 36),
             Hit::Queue if song => self.rc(WIDTH - 24 - 36, 350, 36, 36),
@@ -1132,7 +1137,7 @@ impl App {
             Hit::Next if self.mini() => self.rc(WIDTH - 54, y + 11, 34, 34),
             Hit::Mini if self.mini() => self.rc(8, y, WIDTH - 16, MINI),
             Hit::Toast if self.toast.is_some() => {
-                let bottom = if song { 64 + ART - 10 } else { HEIGHT - if self.mini() { MINI + 16 } else { 10 } };
+                let bottom = if song { if self.large_art { 64 + ART - 10 } else { COVER_TOP + SMALL_ART - 10 } } else { HEIGHT - if self.mini() { MINI + 16 } else { 10 } };
                 let h = if self.toast.as_ref().is_some_and(|t| t.text.contains('\n')) { 54 } else { 36 };
                 self.rc(16, bottom - h, WIDTH - 32, h)
             }

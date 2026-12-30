@@ -56,7 +56,41 @@ impl App {
 
     /// Where the song's cover is.
     pub(super) fn art_place(&self) -> Rc {
-        if self.large_art { self.rc((WIDTH - BIG_ART) / 2, 0, BIG_ART, BIG_ART) } else { self.rc((WIDTH - ART) / 2, 64, ART, ART) }
+        if self.large_art { self.rc((WIDTH - BIG_ART) / 2, 0, BIG_ART, BIG_ART) } else { self.rc((WIDTH - SMALL_ART) / 2, COVER_TOP, SMALL_ART, SMALL_ART) }
+    }
+
+    /// How much room the times have beside the bar, under the small cover.
+    fn time_room(&self) -> i32 {
+        match self.song().map_or(0, |s| s.secs) {
+            0..600 => 31,
+            600..3600 => 38,
+            _ => 50,
+        }
+    }
+
+    /// Where the player's controls are under the small cover: the bar, how it's played, and the rest.
+    /// There's 12 between them, as Apple advises.
+    pub(super) fn below_cover(&self, hit: Hit) -> Option<Rc> {
+        let left = (WIDTH - SMALL_ART) / 2;
+        let right = WIDTH - left;
+        // (An icon is 6 smaller than its button on every side.)
+        let (first, last, mid) = (left - 6, right + 6 - 28, WIDTH / 2);
+        let apart = (mid - first - 14) / 2;
+        Some(match hit {
+            Hit::Like => self.rc(right + 8 - 32, 290, 32, 32),
+            Hit::Bar => self.rc(left + self.time_room(), 328, SMALL_ART - 2 * self.time_room(), 16),
+            Hit::Shuffle => self.rc(first, 356, 28, 28),
+            Hit::Prev => self.rc(mid - apart - 20, 350, 40, 40),
+            Hit::Play => self.rc(mid - 20, 350, 40, 40),
+            Hit::Next => self.rc(mid + apart - 20, 350, 40, 40),
+            Hit::Repeat => self.rc(last, 356, 28, 28),
+            Hit::Mute => self.rc(first, 397, 28, 26),
+            Hit::Volume => self.rc(first + 32, 400, last - 64 - 10 - first - 32, 20),
+            Hit::Words => self.rc(last - 64, 396, 28, 28),
+            Hit::AddTo => self.rc(last - 32, 396, 28, 28),
+            Hit::Queue => self.rc(last, 396, 28, 28),
+            _ => return None,
+        })
     }
 
     /// The cover fills the top of the player now.
@@ -224,40 +258,58 @@ impl App {
             self.paint_words(c);
         } else if !bare && !self.large_art {
             let (art, radius) = (self.art_place(), self.px(14) as f32);
-            c.shadow(Rc { y: art.y + self.px(6), ..art }, radius, self.px(26), 0.45);
-            self.paint_cover(c, art, radius, self.art().map(|a| &a.big).filter(|p| p.size == art.w));
+            let cover = self.art().map(|a| &a.big).filter(|p| p.size == art.w);
+            // (It would be seen through the place of a cover that's on its way.)
+            if cover.is_some() {
+                c.shadow(Rc { y: art.y + self.px(6), ..art }, radius, self.px(26), 0.45);
+            }
+            self.paint_cover(c, art, radius, cover);
         }
 
-        c.text(&song.title, self.rc(20, 269, WIDTH - 40, 24), f.title, TEXT, Align::Center);
+        // On a large cover the names are in the middle, and under a small one they begin where it does.
+        let (small, edge) = (!self.large_art, (WIDTH - SMALL_ART) / 2);
+        let side = if small { Align::Left } else { Align::Center };
+        if small {
+            let line = self.rc(edge, 285, SMALL_ART - 32, 24);
+            c.text(&song.title, line, if c.width(&song.title, f.title) > line.w { f.bold } else { f.title }, TEXT, side);
+        } else {
+            c.text(&song.title, self.rc(20, 269, WIDTH - 40, 24), f.title, TEXT, side);
+        }
         let (about, color) = self.about();
         let color = if self.trouble.is_empty() { App::by_color(&self.look, self.fills_top()) } else { color };
-        let line = self.rc(20, 293, WIDTH - 40, 18);
+        let line = if small { self.rc(edge, 307, SMALL_ART - 32, 18) } else { self.rc(20, 293, WIDTH - 40, 18) };
         if self.trouble.is_empty() {
             // (Every name leads to that artist.)
             let (names, mut spots) = App::names(song, line.w, |t| c.width(t, f.small));
-            let left = line.x + (line.w - c.width(&names, f.small)).max(0) / 2;
+            let left = line.x + if small { 0 } else { (line.w - c.width(&names, f.small)).max(0) / 2 };
             spots.iter_mut().for_each(|s| s.1 += left);
-            c.text(&names, line, f.small, color, Align::Center);
+            c.text(&names, line, f.small, color, side);
             if let Some(&(_, x, w)) = spots.iter().find(|s| s.0 == self.hover) {
                 let over = Rc { x, w, ..line };
                 c.clip(Some(over));
-                c.text(&names, line, f.small, TEXT, Align::Center);
+                c.text(&names, line, f.small, TEXT, side);
                 c.clip(None);
                 c.round(Rc { y: line.y + line.h - self.px(2), h: 1, ..over }, 0.0, TEXT, 0.7);
             }
             *self.by_spots.borrow_mut() = spots;
         } else {
-            c.text(about, line, f.small, color, Align::Center);
+            c.text(about, line, f.small, color, side);
         }
 
         let dragging = self.drag == Some(Hit::Bar);
         let at = if dragging { self.drag_to } else { self.progress() };
         self.slider(c, Hit::Bar, at, self.look.accent);
         let now = if dragging { (at * self.length()) as u64 } else { self.pos.as_secs() };
-        let now = if self.loading && !dragging { "Loading…".into() } else { clock(now) };
-        c.text(&now, self.rc(24, 331, 80, 16), f.small, dim, Align::Left);
+        let now = match self.loading && !dragging {
+            true if !small => "Loading…".into(),
+            // (There's only room for a time. After a jump that's where it goes on.)
+            true if now == 0 => "…".into(),
+            _ => clock(now),
+        };
+        let times = if small { self.rc(edge, 328, SMALL_ART, 16) } else { self.rc(24, 331, WIDTH - 48, 16) };
+        c.text(&now, times, f.small, dim, Align::Left);
         if song.secs > 0 {
-            c.text(&clock(song.secs.into()), self.rc(WIDTH - 104, 331, 80, 16), f.small, dim, Align::Right);
+            c.text(&clock(song.secs.into()), times, f.small, dim, Align::Right);
         }
 
         for (hit, back) in [(Hit::Prev, true), (Hit::Next, false)] {
@@ -267,7 +319,7 @@ impl App {
         let play = self.place(Hit::Play);
         let play = if self.hover == Hit::Play { play.grown(self.px(2)) } else { play };
         c.round(play, play.h as f32 / 2.0, TEXT, 1.0);
-        self.paint_play(c, play, 18, INK);
+        self.paint_play(c, play, if small { 16 } else { 18 }, INK);
 
         self.icon(c, Hit::Queue, "\u{e90b}", f.icon, if self.queue.next().iter().any(|e| e.why == Why::Added) { self.look.accent } else { dim });
         self.paint_heart(c, Hit::Like, self.place(Hit::Like), self.library.likes(&song.id));
