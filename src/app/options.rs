@@ -8,7 +8,7 @@ use crate::glass::Strength;
 /// A line, one with only a heading, one with colours, and one of the smaller ones that explain something.
 const OPTION: i32 = 38;
 /// The same where there are many.
-const CLOSER: i32 = 36;
+const CLOSER: i32 = 35;
 const ABOVE: i32 = 24;
 const DOTS: i32 = 35;
 const NOTE: i32 = 18;
