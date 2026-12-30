@@ -6,15 +6,15 @@ layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (600.0, 600.0) may post: true
 open: processor % and memory:
-5.9  19M-
-SideTune [5829]: 64-bit    Footprint: 19 MB (4096 bytes per page)
+2.8  19M+
+SideTune [5299]: 64-bit    Footprint: 19 MB (4096 bytes per page)
 used it: still running
 layer 25 alpha 1 (1661.0, 0.0, 28.0, 24.0)
 layer 3 alpha 1 (1610.0, 295.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (1911.0, 510.0) may post: true
-layer 25 alpha 1 (409.0, 0.0, 142.0, 15.0)
 layer 25 alpha 1 (1661.0, 0.0, 28.0, 24.0)
+layer 3 alpha 1 (330.0, 35.0, 300.0, 430.0)
 screen (0.0, 0.0, 1920.0, 1080.0) free (0.0, 85.0, 1920.0, 970.0) x1.0
 mouse (480.0, 60.0) may post: true
 layer 25 alpha 1 (409.0, 0.0, 142.0, 15.0)
@@ -58,7 +58,7 @@ lyrics=false
 notchlyrics=false
 fullscreen=true
 at rest: processor % and memory:
-0.1  19M-
-SideTune [7364]: 64-bit    Footprint: 19 MB (4096 bytes per page)
+0.2  19M-
+SideTune [6780]: 64-bit    Footprint: 19 MB (4096 bytes per page)
 at rest: still running
        1
