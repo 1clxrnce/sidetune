@@ -1,3 +1,12 @@
+full screen: the notch is there
+layer 25 alpha 1 (1006.0, 300.0, 18.0, 138.0)
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 60.0, 1024.0, 678.0) x1.0
+mouse (200.0, 300.0) may post: true
+and the player comes
+layer 3 alpha 1 (714.0, 154.0, 300.0, 430.0)
+screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 60.0, 1024.0, 678.0) x1.0
+mouse (864.0, 314.0) may post: true
+over: still running
 full screen: only the icon, or nothing
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 60.0, 1024.0, 678.0) x1.0
 mouse (200.0, 300.0) may post: true
@@ -7,7 +16,7 @@ after the shortcut the same
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 60.0, 1024.0, 678.0) x1.0
 mouse (200.0, 300.0) may post: true
 afterwards the notch is back
-layer 25 alpha 1 (1006.0, 300.0, 18.0, 138.0)
+layer 25 alpha 1 (1006.0, 298.0, 18.0, 138.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 63.0, 1024.0, 675.0) x1.0
 mouse (200.0, 300.0) may post: true
 full: still running
