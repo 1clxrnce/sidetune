@@ -1,20 +1,20 @@
 layer 25 alpha 1 (786.0, 332.0, 238.0, 66.0)
-layer 25 alpha 1 (732.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (741.0, 0.0, 28.0, 24.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (400.0, 700.0) may post: true
 words, right: still running
 layer 25 alpha 1 (387.0, 0.0, 250.0, 31.0)
-layer 25 alpha 1 (765.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (741.0, 0.0, 28.0, 24.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (400.0, 700.0) may post: true
 words, top: still running
 layer 25 alpha 1 (0.0, 332.0, 240.0, 66.0)
-layer 25 alpha 1 (765.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (741.0, 0.0, 28.0, 24.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (400.0, 700.0) may post: true
 words, left: still running
 layer 25 alpha 1 (387.0, 0.0, 250.0, 63.0)
-layer 25 alpha 1 (732.0, 0.0, 28.0, 24.0)
+layer 25 alpha 1 (741.0, 0.0, 28.0, 24.0)
 screen (0.0, 0.0, 1024.0, 768.0) free (0.0, 62.0, 1024.0, 681.0) x1.0
 mouse (400.0, 700.0) may post: true
 words, camera: still running
